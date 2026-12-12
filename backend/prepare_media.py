@@ -99,6 +99,7 @@ def prepare(ffmpeg, source):
         bundle.mkdir()
         profiles = VIDEO_PROFILES if source.kind == 'video' else AUDIO_PROFILES
         for profile in profiles:
+            print(f'  Encoding {profile}...', flush=True)
             encode(ffmpeg, input_path, source.kind, profile, bundle / profile)
         if source.kind == 'video':
             master = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-INDEPENDENT-SEGMENTS']

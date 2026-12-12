@@ -4,7 +4,7 @@ The React interface plays video and audio from a local Flask media server. The F
 
 ## Setup
 
-Install Python 3 and a Node.js release supported by Vite 8 (Node 20.19+ or 22.12+). From the repository root, run:
+Install Python 3.10 or newer and a Node.js release supported by Vite 8 (Node 20.19+ or 22.12+). From the repository root, run:
 
 ```sh
 python3 -m pip install --target .deps -r backend/requirements.txt
@@ -20,12 +20,20 @@ For a single-server demo, build the frontend and start Flask:
 
 ```sh
 npm run build
-PYTHONPATH=.deps python3 backend/web_server.py
+./start-server.command
 ```
 
-Open **http://127.0.0.1:5001**. For frontend development, leave Flask running, use `npm run dev -- --host 127.0.0.1` in another terminal, and open **http://127.0.0.1:8443**. On macOS, `start-server.command` and `start-app.command` start those two processes.
+Open **http://127.0.0.1:5001**. For frontend development, leave Flask running, use `npm run dev -- --host 127.0.0.1` in another terminal, and open **http://127.0.0.1:8443**. On macOS, `start-server.command` and `start-app.command` start those two processes. The server launcher selects an installed Python 3.10+ interpreter; set `PYTHON=/path/to/python3` to choose one explicitly.
 
-When started in an interactive terminal using the command above or `start-server.command`, the server checks for the sample streams, catalogue artwork and Big Buck Bunny. If anything is missing, it asks whether to set it up. The full Bunny download is about 89 MiB, and preparing its streams with FFmpeg needs additional time and disk space. Say no to start without it. Noninteractive starts skip the prompt; run `PYTHONPATH=.deps python3 backend/demo_setup.py` later to check again. The Bunny video is by the Blender Foundation, [CC BY 3.0](https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_alt.webm); English and Portuguese caption credits are in `assets/demo-captions`.
+On first launch, the server offers to download and prepare Big Buck Bunny, generate the sample streams, and prepare any missing catalogue artwork. Answer **y** to set them up. The Bunny download is about 89 MiB, and encoding the playback versions can take several minutes. If you skip setup, start the server without an interactive terminal, or need to retry a failed setup, run the following command from the project directory:
+
+```sh
+./start-server.command --setup-demo
+```
+
+This command prepares missing media without starting another server. After setup finishes, refresh the app.
+
+The Bunny video is by the Blender Foundation, [CC BY 3.0](https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_alt.webm); English and Portuguese caption credits are in `assets/demo-captions`.
 
 ## Test playback and compression
 
