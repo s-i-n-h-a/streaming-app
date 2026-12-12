@@ -26,7 +26,7 @@ class ServerLauncherTests(unittest.TestCase):
 
     def fake_python(self, requires_deps=False):
         check = 'case "$PYTHONPATH" in *"/.deps"*) exit 0;; *) exit 1;; esac' if requires_deps else 'exit 0'
-        self.python.write_text(f'#!/bin/bash\nif [ "$1" = -c ]; then {check}; fi\nprintf "%s\\n%s\\n" "$1" "$PYTHONPATH" > "$CAPTURE"\n')
+        self.python.write_text(f'#!/bin/bash\nif [ "$1" = -c ]; then {check}; fi\nprintf "%s\\n%s\\n%s\\n" "$1" "$PYTHONPATH" "${{2:-}}" > "$CAPTURE"\n')
         self.python.chmod(0o755)
 
     def test_selects_project_venv_from_another_directory_and_preserves_spaces(self):
@@ -54,6 +54,14 @@ class ServerLauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(str(self.python), result.stdout)
         self.assertFalse(self.capture.exists())
+
+    def test_setup_demo_uses_selected_python_without_starting_server(self):
+        self.fake_python()
+        result = self.launcher('--setup-demo')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        arguments = self.capture.read_text().splitlines()
+        self.assertEqual(arguments[0], str(self.project / 'backend' / 'demo_setup.py'))
+        self.assertEqual(arguments[2], '--yes')
 
 
 if __name__ == '__main__':

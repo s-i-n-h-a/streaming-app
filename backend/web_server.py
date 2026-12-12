@@ -12,6 +12,7 @@ from media_api import media_api
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / 'dist'
 app = Flask(__name__, static_folder=None)
+app.config['VIDEO_ONLY'] = True
 app.config['COLLECTIONS_DB'] = ROOT / 'data' / 'collections.sqlite3'
 app.register_blueprint(collections_api)
 app.register_blueprint(discussion_api)

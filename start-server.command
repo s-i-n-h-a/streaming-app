@@ -37,7 +37,7 @@ else
     try_python "$project_dir/.venv/bin/python3" || true
   fi
   if [ -z "$chosen_python" ]; then
-    for candidate in "$(command -v python3 || true)" /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+    for candidate in "$(command -v python3 || true)" "$(command -v python3.15 || true)" "$(command -v python3.14 || true)" "$(command -v python3.13 || true)" "$(command -v python3.12 || true)" "$(command -v python3.11 || true)" "$(command -v python3.10 || true)" /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework/Versions/Current/bin/python3 /usr/bin/python3; do
       [ -x "$candidate" ] || continue
       if try_python "$candidate"; then break; fi
     done
@@ -52,9 +52,13 @@ if [ -z "$chosen_python" ]; then
   exit 1
 fi
 
-if [ "${1:-}" = '--check' ]; then
-  printf 'Server dependencies are available using %s\n' "$chosen_python"
-  exit 0
-fi
-printf 'Starting server using %s\n' "$chosen_python"
-exec env PYTHONPATH="$chosen_pythonpath" "$chosen_python" "$project_dir/backend/web_server.py" "$@"
+case "$#:$*" in
+  0:)
+    printf 'Starting server using %s\n' "$chosen_python"
+    exec env PYTHONPATH="$chosen_pythonpath" "$chosen_python" "$project_dir/backend/web_server.py" ;;
+  1:--check)
+    printf 'Server dependencies are available using %s\n' "$chosen_python" ;;
+  1:--setup-demo)
+    exec env PYTHONPATH="$chosen_pythonpath" "$chosen_python" "$project_dir/backend/demo_setup.py" --yes ;;
+  *) printf 'Usage: ./start-server.command [--check|--setup-demo]\n' >&2; exit 2 ;;
+esac
