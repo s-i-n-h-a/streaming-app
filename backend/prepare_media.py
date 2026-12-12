@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from media_library import (
-    DEMOS, EXTENSIONS, MEDIA, PROCESSED, SOURCE_FOLDERS, hls_segments, progressive_name,
+    COVERS, DEMOS, EXTENSIONS, MEDIA, PROCESSED, SOURCE_FOLDERS, cover_revision, hls_segments, is_cover, progressive_name,
     source_from_file, sources,
 )
 
@@ -148,6 +148,31 @@ def import_source(path):
     return source_from_file(kind, destination)
 
 
+def prepare_covers(ffmpeg):
+    if not COVERS.is_dir():
+        return
+    root = PROCESSED / 'covers'
+    root.mkdir(parents=True, exist_ok=True)
+    for path in sorted(COVERS.iterdir()):
+        if not is_cover(path):
+            continue
+        revision = cover_revision(path)
+        destination = root / revision
+        if all((destination / f'{size}.webp').is_file() for size in ('low', 'standard')):
+            continue
+        print(f'Preparing cover {path.name}', flush=True)
+        with TemporaryDirectory(prefix='.cover-', dir=root) as temp:
+            work = Path(temp)
+            for size, limit, quality in (('low', 240, 55), ('standard', 960, 78)):
+                run(ffmpeg, '-i', path, '-vf', f"scale=w='min({limit},iw)':h=-1", '-frames:v', '1',
+                    '-c:v', 'libwebp', '-quality', str(quality), work / f'{size}.webp')
+            if cover_revision(path) != revision:
+                raise RuntimeError(f'{path.name} changed during preparation. Run the command again.')
+            destination.mkdir(exist_ok=True)
+            for size in ('low', 'standard'):
+                (work / f'{size}.webp').replace(destination / f'{size}.webp')
+
+
 def main():
     parser = argparse.ArgumentParser(description='Import and prepare media for the local streaming catalogue.')
     parser.add_argument('files', nargs='*', type=Path,
@@ -167,6 +192,11 @@ def main():
             name = item.name if isinstance(item, Path) else item.title
             print(f'Could not prepare {name}: {error}', flush=True)
             failed = True
+    try:
+        prepare_covers(ffmpeg)
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(f'Could not prepare covers: {error}', flush=True)
+        failed = True
     if failed:
         raise SystemExit(1)
     print('Prepared media is available in', PROCESSED)

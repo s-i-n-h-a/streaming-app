@@ -5,3 +5,4 @@ favicon.png -filter -diff -merge -text
 artwork/*.jpg -filter -diff -merge -text
 artwork/*.png -filter -diff -merge -text
 artwork/*.webp -filter -diff -merge -text
+artwork/optimized/*.webp -filter -diff -merge -text

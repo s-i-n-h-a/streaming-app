@@ -47,17 +47,18 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{iconPaths[name]}</svg>;
 }
 
+const artwork = (name: string): Cover => ({ low: `/artwork/optimized/${name}-low.webp`, standard: `/artwork/optimized/${name}-standard.webp` });
 const catalogueArtwork: Record<string, Cover> = {
-  'vid-01': '/artwork/big-buck-bunny.jpg',
-  'vid-02': '/artwork/sintel.jpg',
-  'vid-03': { sheet: '/artwork/caminandes.webp', columns: 4, rows: 4, width: 320, height: 178, frame: 2 },
-  'vid-04': { sheet: '/artwork/coffee-run.webp', columns: 5, rows: 4, width: 320, height: 134, frame: 7 },
-  'vid-05': { sheet: '/artwork/tears-of-steel.webp', columns: 110, rows: 1, width: 144, height: 81, frame: 37 },
-  'vid-06': { sheet: '/artwork/daily-dweebs.webp', columns: 3, rows: 2, width: 320, height: 180, frame: 4 },
-  'vid-07': { sheet: '/artwork/spring.webp', columns: 7, rows: 7, width: 320, height: 132, frame: 5 },
-  'video-pattern': '/artwork/color-and-motion.jpg',
-  'aud-01': '/artwork/preserve-this-podcast.jpg',
-  'aud-02': '/artwork/plain-txt-podcast.png',
+  'vid-01': artwork('big-buck-bunny'),
+  'vid-02': artwork('sintel'),
+  'vid-03': artwork('caminandes'),
+  'vid-04': artwork('coffee-run'),
+  'vid-05': artwork('tears-of-steel'),
+  'vid-06': artwork('daily-dweebs'),
+  'vid-07': artwork('spring'),
+  'video-pattern': artwork('color-and-motion'),
+  'aud-01': artwork('preserve-this-podcast'),
+  'aud-02': artwork('plain-txt-podcast'),
 };
 
 const publisherLinks: Record<string, string> = {
@@ -236,25 +237,28 @@ export default function App() {
   const [captions, setCaptions] = useState(false);
   const [autoCaptions, setAutoCaptions] = useState(false);
   const [captionError, setCaptionError] = useState<string | null>(null);
+  const [captionLanguage, setCaptionLanguage] = useState('en');
+  const [activeCaption, setActiveCaption] = useState('');
   const captionTrackRef = useRef<HTMLTrackElement | null>(null);
   const playerFullscreenRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeMedia = () => playbackMode === 'video' ? videoRef.current : audioRef.current;
   const resumeRef = useRef<ResumePosition | null>(null);
+  const bunny = catalog?.find(entry => !entry.demo && entry.kind === 'video' && entry.title.toLowerCase() === 'big buck bunny');
   const content = useMemo<Title[]>(() => [
     ...catalogueTitles,
-    ...(catalog ?? []).filter(entry => !entry.demo).map(entry => ({
+    ...(catalog ?? []).filter(entry => !entry.demo && entry.id !== bunny?.id).map(entry => ({
       id: entry.id, modality: entry.kind, title: entry.title,
       category: entry.kind === 'video' ? 'Film' : 'Podcast',
       genre: entry.kind === 'video' ? 'Video' : 'Audio',
       length: '', year: '', description: 'From the media server.',
       shade: 'from-zinc-300 to-zinc-900', progress: 0,
     })),
-  ], [catalog]);
+  ], [catalog, bunny?.id]);
   const posterImages = useMemo(() => {
     const images = { ...catalogueArtwork };
-    for (const entry of catalog ?? []) if (entry.coverImage) images[entry.id] = entry.coverImage;
+    for (const entry of catalog ?? []) if (entry.coverImages || entry.coverImage) images[entry.id] = entry.coverImages ?? entry.coverImage!;
     return images;
   }, [catalog]);
 
@@ -307,22 +311,33 @@ export default function App() {
     const matchesGenre = genreFilter === 'All genres' || item.genre === genreFilter;
     return matchesSection && matchesGenre && item.title.toLowerCase().includes(query.toLowerCase());
   });
-  const serverTitles = available.filter(item => item.id.startsWith('local-'));
-  const sampleTitles = available.filter(item => !item.id.startsWith('local-'));
   const isLocalTitle = selected.id.startsWith('local-');
-  const mediaEntry = catalog?.find(entry => isLocalTitle ? entry.id === selected.id :
-    entry.demo && entry.kind === playbackMode);
-  const captionSource = playbackMode === 'video'
-    ? selected.id === 'video-pattern' ? '/captions/color-and-motion.vtt' : mediaEntry?.captions
-    : undefined;
+  const mediaEntry = selected.id === 'vid-01' && bunny ? bunny : catalog?.find(entry =>
+    isLocalTitle ? entry.id === selected.id : entry.demo && entry.kind === playbackMode);
+  const captionTracks = playbackMode !== 'video' ? [] : selected.id === 'video-pattern'
+    ? [{ language: 'en', label: 'English', url: '/captions/color-and-motion.vtt' }]
+    : mediaEntry?.captionTracks?.length ? mediaEntry.captionTracks
+    : mediaEntry?.captions ? [{ language: 'en', label: 'English', url: mediaEntry.captions }] : [];
+  const selectedCaption = captionTracks.find(track => track.language === captionLanguage) ?? captionTracks[0];
+  const captionSource = selectedCaption?.url;
   const hasCaptions = Boolean(captionSource && captionError !== captionSource);
   const captionsVisible = captions && hasCaptions;
   const noise = useNoiseCaptionPrompt(playerOpen && hasCaptions ? selected.id : null, autoCaptions, playing && !captionsVisible);
 
   useEffect(() => {
     const track = captionTrackRef.current?.track;
-    if (track) track.mode = captionsVisible ? 'showing' : 'disabled';
-  }, [captionsVisible, captionSource]);
+    setActiveCaption('');
+    if (!track) return;
+    const updateCaption = () => {
+      setActiveCaption(captionsVisible
+        ? Array.from(track.activeCues ?? []).map(cue => (cue as VTTCue).text).join('\n')
+        : '');
+    };
+    track.addEventListener('cuechange', updateCaption);
+    track.mode = captionsVisible ? 'hidden' : 'disabled';
+    updateCaption();
+    return () => { track.removeEventListener('cuechange', updateCaption); };
+  }, [captionsVisible, captionSource, playerOpen]);
 
   const adaptive = playbackMode === 'video' && videoQuality === 'auto' ? mediaEntry?.adaptive : null;
   const profile = playbackMode === 'audio' ? audioQuality : videoQuality === 'auto' ? '720p' : videoQuality;
@@ -479,6 +494,13 @@ export default function App() {
     if (media && Number.isFinite(media.duration)) media.currentTime = next / 100 * media.duration;
   };
 
+  const skipPlayback = (seconds: number) => {
+    const media = activeMedia();
+    if (!media || !Number.isFinite(media.duration)) return;
+    media.currentTime = Math.max(0, Math.min(media.duration, media.currentTime + seconds));
+    updateMediaTime(media);
+  };
+
   const toggleMuted = () => {
     const next = !muted;
     setMuted(next);
@@ -555,9 +577,12 @@ export default function App() {
     if (!playerOpen) return;
     const handleKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) return;
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable) return;
       const key = event.key.toLowerCase();
-      if (key === ' ') {
+      if (key === 'arrowleft' || key === 'arrowright') {
+        event.preventDefault();
+        skipPlayback(key === 'arrowleft' ? -10 : 10);
+      } else if (key === ' ') {
         event.preventDefault();
         togglePlayback();
       } else if (key === 'm') {
@@ -702,7 +727,7 @@ export default function App() {
                 <p className="mt-4 text-sm font-semibold text-[#eeeeee]/85">{[detail.year, detail.genre, detail.length].filter(Boolean).join(' · ')}</p>
                 <p className="mt-6 max-w-lg text-base leading-7 text-[#eeeeee]/85">{detail.description}</p>
                 <div className="mt-8 flex flex-wrap gap-3">
-                  {publisherLinks[detail.id] ? (
+                  {publisherLinks[detail.id] && !(detail.id === 'vid-01' && bunny) ? (
                     <a href={publisherLinks[detail.id]} target="_blank" rel="noreferrer" className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> {detail.id === 'aud-02' ? 'Visit show' : detail.modality === 'video' ? 'Watch' : 'Listen'}</a>
                   ) : (
                     <button onClick={() => requestPlayback(detail)} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> {detail.modality === 'video' ? 'Watch' : 'Listen'}</button>
@@ -740,7 +765,14 @@ export default function App() {
                       <h1 className="text-[clamp(2.6rem,6vw,5.75rem)] font-black uppercase leading-[0.96] tracking-[-0.04em]">{content[0].title}</h1>
                       <p className="mt-6 max-w-sm text-sm leading-6 text-[#eeeeee]/85 sm:text-base">{content[0].description}</p>
                       <div className="mt-8 flex flex-wrap items-center gap-3">
-                        <button onClick={() => openDetails(content[0])} className="action-primary px-6 py-3.5 text-sm font-bold">More info</button>
+                        {bunny ? (
+                          <button onClick={() => openPlayer(content[0])} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-bold"><Icon name="play" size={18} /> Watch</button>
+                        ) : catalog === null ? (
+                          <button disabled className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-bold opacity-50"><Icon name="play" size={18} /> Watch</button>
+                        ) : (
+                          <a href={publisherLinks[content[0].id]} target="_blank" rel="noreferrer" className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-bold"><Icon name="play" size={18} /> Watch</a>
+                        )}
+                        <button onClick={() => openDetails(content[0])} className="action-secondary px-6 py-3.5 text-sm font-bold">More info</button>
                       </div>
                     </div>
                   </div>
@@ -767,12 +799,9 @@ export default function App() {
                 <>{renderShelf(`Search results for “${query}”`, available)}</>
               ) : available.length ? (
                 <>
-                  {serverTitles.length > 0 && renderShelf('Media server', serverTitles)}
-                  {sampleTitles.length > 0 && <>
-                    {renderShelf('Continue watching', sampleTitles.filter((item) => item.progress > 20), true, section === 'Home')}
-                    {renderShelf('Most popular', [...sampleTitles].reverse(), false, section === 'Home')}
-                    {renderShelf(section === 'Podcasts' ? 'More to listen to' : 'Recommended for you', sampleTitles.slice(1).concat(sampleTitles.slice(0, 1)), false, section === 'Home')}
-                  </>}
+                  {renderShelf('Continue watching', available.filter((item) => item.progress > 20), true, section === 'Home')}
+                  {renderShelf('Most popular', [...available].reverse(), false, section === 'Home')}
+                  {renderShelf(section === 'Podcasts' ? 'More to listen to' : 'Recommended for you', available.slice(1).concat(available.slice(0, 1)), false, section === 'Home')}
                 </>
               ) : (
                 <div className="border border-dashed border-[#eeeeee]/50 py-16 text-center"><p className="font-bold">No titles found</p></div>
@@ -809,10 +838,11 @@ export default function App() {
                     onPause={() => setPlaying(false)}
                     onEnded={() => setPlaying(false)}
                   >
-                    {captionSource && <track key={captionSource} ref={captionTrackRef} kind="captions" label="English" srcLang="en" src={captionSource}
+                    {captionSource && <track key={captionSource} ref={captionTrackRef} kind="captions" label={selectedCaption.label} srcLang={selectedCaption.language} src={captionSource}
                       onError={() => { setCaptionError(captionSource); noise.dismiss(); setQualityNotice('Subtitles could not be loaded.'); }} />}
                   </video>
                 )}
+                {captionsVisible && activeCaption && <div aria-label="Captions" className={`pointer-events-none absolute bottom-32 left-1/2 z-20 w-[90%] -translate-x-1/2 whitespace-pre-line text-center font-semibold text-white sm:bottom-36 ${captionSize === 'Small' ? 'text-sm' : captionSize === 'Large' ? 'text-2xl' : 'text-lg'}`}><span className="rounded bg-black/85 px-2 py-1 [box-decoration-break:clone]">{activeCaption}</span></div>}
                 {playbackMode === 'audio' && (
                   <audio
                     ref={audioRef}
@@ -890,11 +920,6 @@ export default function App() {
                     </section>
                   )}
 
-                  {playbackMode === 'video' && <section className="border-t border-[#eeeeee]/20 pt-4">
-                    <div className="flex items-center justify-between gap-4"><h3 className="text-xs font-bold">Subtitles</h3><Switch label="Subtitles" checked={captionsVisible} onChange={toggleCaptions} disabled={!hasCaptions} dark /></div>
-                    {!hasCaptions && <p className="mt-2 text-xs text-[#eeeeee]/75">Subtitles are unavailable for this title.</p>}
-                  </section>}
-
                   <div className="flex items-center justify-between border border-[#eeeeee]/20 bg-[#003339] p-3">
                     <p className="text-xs font-bold">Compressed file size</p>
                     <span className="text-lg font-black text-[#eeeeee]">{selectedBytes == null ? 'Unavailable' : `${(selectedBytes / 1000000).toFixed(2)} MB`}</span>
@@ -927,6 +952,11 @@ export default function App() {
                 <div className="space-y-5 p-4">
                   <section>
                     <div className="flex items-center justify-between gap-4"><h3 className="text-sm font-bold">Subtitles</h3><Switch label="Subtitles" checked={captionsVisible} onChange={toggleCaptions} disabled={!hasCaptions} dark /></div>
+                    {captionTracks.length > 1 && <label className="mt-3 block text-xs font-semibold">Subtitle language
+                      <select value={selectedCaption.language} onChange={(event) => { setCaptionLanguage(event.target.value); setCaptionError(null); }} className="mt-1 h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                        {captionTracks.map(track => <option key={track.language} value={track.language}>{track.label}</option>)}
+                      </select>
+                    </label>}
                     {hasCaptions ? <label className="mt-3 block text-xs font-semibold">Subtitle size
                       <select value={captionSize} onChange={(event) => setCaptionSize(event.target.value)} className="mt-1 h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
                         <option>Small</option><option>Medium</option><option>Large</option>

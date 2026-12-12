@@ -1,4 +1,9 @@
+import { useEffect, useState } from 'react';
+
 export type Cover = string | {
+  low: string;
+  standard: string;
+} | {
   sheet: string;
   columns: number;
   rows: number;
@@ -7,8 +12,29 @@ export type Cover = string | {
   frame: number;
 };
 
+type NetworkInfo = EventTarget & { saveData?: boolean; effectiveType?: string; downlink?: number };
+
+function connection(): NetworkInfo | undefined {
+  return (navigator as Navigator & { connection?: NetworkInfo }).connection;
+}
+
+function lowBandwidth() {
+  const info = connection();
+  return Boolean(info?.saveData || ['slow-2g', '2g', '3g'].includes(info?.effectiveType ?? '') ||
+    (typeof info?.downlink === 'number' && info.downlink > 0 && info.downlink < 1.5));
+}
+
 export default function Artwork({ cover, className }: { cover: Cover; className: string }) {
+  const [low, setLow] = useState(lowBandwidth);
+  useEffect(() => {
+    const info = connection();
+    const update = () => setLow(lowBandwidth());
+    info?.addEventListener('change', update);
+    update();
+    return () => info?.removeEventListener('change', update);
+  }, []);
   if (typeof cover === 'string') return <img src={cover} alt="" className={`${className} object-cover`} />;
+  if ('low' in cover) return <img src={low ? cover.low : cover.standard} alt="" className={`${className} object-cover`} />;
 
   const column = cover.frame % cover.columns;
   const row = Math.floor(cover.frame / cover.columns);

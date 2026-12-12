@@ -30,13 +30,18 @@ Open **http://127.0.0.1:5001**. For frontend development, leave Flask running, u
 - Open **Color and Motion** under **Movies** or **Sound Check** under **Podcasts** to compare in-app playback settings. Featured films and podcasts open their publisher pages. Their credited artwork is included locally.
 - The video uses H.264 and, when the source includes audio, AAC. In **Playback settings**, choose **Auto (adaptive)** or compare 720p, 480p and 360p. Auto selects a rendition based on observed throughput when HLS is supported. Use the 30-second sample with browser network throttling to demonstrate switching across six-second segments.
 - Audio uses AAC at 128 or 48 kbps. The same settings panel lets you compare the compressed file sizes. The application can fall back to a compressed MP4 or M4A file when segmented playback is unavailable.
+- Catalogue artwork is stored as two compressed WebP variants, up to 240 and 960 pixels wide. Browsers exposing the Network Information API select the smaller image for data saver, 2G/3G, or estimated downlink below 1.5 Mbps; other browsers use the standard image. A connection change updates the selected artwork. This is a browser estimate, not the throughput measurement used by adaptive video playback.
 - For a short real-world smoke test, use MDN's [CC0 Flower clip](https://github.com/mdn/interactive-examples/blob/main/live-examples/media/cc0-videos/flower.mp4). Its five-second duration fits in a single segment, so use the generated video for the adaptive playback test.
 
 ### Subtitles
 
 Open **Subtitle and accessibility settings** in the video player to enable captions manually or opt in to **Noise-based subtitle suggestions**. Suggestions are off by default. After you grant microphone access, the browser checks the sound level during playback. Around two seconds of sustained noise prompts you to turn subtitles on or dismiss the suggestion. Microphone samples stay in the browser, and the player stops listening after the prompt, when you pause, or when you close the player.
 
-**Color and Motion** and **Flower** have timed captions. To add captions for another local video, place a matching WebVTT file beside the original, such as `example.vtt` next to `example.mp4`, and refresh the catalogue.
+### Browser playback checks
+
+After completing setup and preparing the generated samples, install Playwright's Chromium browser with `npx playwright install chromium`, then run `npm run test:e2e`. The tests build the frontend, start Flask on port 5017, and use Chromium to compare playback on slow and fast connections. Set `PYTHON` to a Python executable if `python3` is unavailable. The Python environment needs Flask and the project dependencies.
+
+**Color and Motion** and **Flower** have timed captions. To add captions for another local video, place a matching WebVTT file beside the original in `media/library/videos`, such as `example.vtt` next to `example.mp4`, and refresh the catalogue. For selectable English and Portuguese tracks, use `example.en.vtt` and `example.pt.vtt`; choose the language in the player's accessibility settings.
 
 ### Publish media from the server
 
@@ -46,10 +51,10 @@ From the server checkout, import and encode one or more files:
 PYTHONPATH=.deps python3 backend/prepare_media.py "/path/to/Film.mp4" "/path/to/Podcast.mp3"
 ```
 
-The command copies media to the local library, imports a matching `.vtt` beside a video if present, and publishes playback files after encoding succeeds. A title appears in **Media server** after viewers refresh. Running the command again with the same file reuses its prepared streams. If different content has the same filename, the command retains the existing file. Run the command with no file arguments to prepare the existing library and the bundled samples. This workflow requires terminal access to the server checkout.
+The command copies media to the local library, imports a matching `.vtt` beside a video if present, and publishes playback files after encoding succeeds. The title appears in the catalogue after viewers refresh. Running the command again with the same file reuses its prepared streams. If different content has the same filename, the command retains the existing file. Run the command with no file arguments to prepare the existing library and the bundled samples. This workflow requires terminal access to the server checkout.
 
-- Add cover artwork to `media/imagens/` with the same base name as the original file, such as `Flower.jpg` for `Flower.mp4`, and refresh the browser.
-- Open a prepared title in the **Media server** shelf and expand **Compression stats** to compare its original file with the HLS renditions. The average bitrates are calculated from size and playback duration. The size change can be an increase for a source that was already compressed.
+- Add cover artwork to `media/imagens/` with the same base name as the original file, such as `Flower.jpg` for `Flower.mp4`. Run `PYTHONPATH=.deps python3 backend/prepare_media.py` to generate both cover variants, then refresh the browser. Until prepared, the original cover is used. To regenerate the included catalogue artwork from its credited source files, run `python3 scripts/prepare_artwork.py` with FFmpeg available.
+- Open a prepared title and expand **Compression stats** to compare its original file with the HLS renditions. The average bitrates are calculated from size and playback duration. The size change can be an increase for a source that was already compressed.
 
 Flask serves the catalogue, playlists, segments, subtitle tracks and byte-range file requests. It also stores collections and discussion in SQLite. A shareable prototype link requires hosting the built frontend, Flask and the prepared media together. Account sign-in, paid memberships and downloads are interface placeholders.
 

@@ -27,7 +27,10 @@ def catalog():
         for source in sources():
             entry = describe(source)
             if entry is not None:
-                entry['coverImage'] = covers.get(source.path.stem.casefold())
+                cover = covers.get(source.path.stem.casefold())
+                entry['coverImage'] = cover['original'] if cover else None
+                if cover and cover['variants']:
+                    entry['coverImages'] = cover['variants']
                 entries.append(entry)
     return jsonify(entries)
 
@@ -51,10 +54,21 @@ def cover(filename):
     return send_from_directory(COVERS, filename, conditional=True)
 
 
-@media_api.get('/media/captions/<source_id>.vtt')
-def captions(source_id):
+@media_api.get('/media/cover-variants/<revision>/<size>.webp')
+def cover_variant(revision, size):
+    if not re.fullmatch(r'[0-9a-f]{24}', revision) or size not in ('low', 'standard'):
+        abort(404)
+    path = PROCESSED / 'covers' / revision / f'{size}.webp'
+    if path.is_symlink() or not path.is_file():
+        abort(404)
+    return send_file(path, mimetype='image/webp', conditional=True, max_age=31536000)
+
+
+@media_api.get('/media/captions/<source_id>.vtt', defaults={'language': None})
+@media_api.get('/media/captions/<source_id>/<language>.vtt')
+def captions(source_id, language):
     source = find_source(source_id)
-    path = caption_file(source) if source is not None else None
+    path = caption_file(source, language) if source is not None else None
     if path is None:
         abort(404)
     return send_file(path, mimetype='text/vtt', conditional=True)

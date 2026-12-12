@@ -8,7 +8,9 @@ export type CatalogEntry = {
   title: string;
   demo: boolean;
   coverImage?: string | null;
+  coverImages?: { low: string; standard: string };
   captions?: string;
+  captionTracks?: { language: string; label: string; url: string }[];
   adaptive: string | null;
   renditions: Record<string, { bytes: number; file: string; playlist: string } | undefined>;
   versions?: Record<string, { bytes: number | null }>;

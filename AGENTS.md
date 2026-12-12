@@ -28,6 +28,14 @@ This is the canonical project structure. Start with task-relevant files below. O
 - Build tooling: Vite 8, TypeScript 5.7, and `@vitejs/plugin-react`
 - Formatting: oxfmt
 
+## UI regression tests
+
+Every UI change must be covered by a Playwright test. Add a test or update an existing one to cover the changed user-visible behavior or appearance. After the changes, run the full Playwright suite before completing the work to check for regressions elsewhere in the UI.
+
+Prefer assertions about user-visible outcomes and accessible interactions. For visual changes, use a focused visual assertion or screenshot where it can detect the intended regression reliably. Keep tests independent of implementation details and avoid duplicating existing coverage. If an environment restriction prevents running Playwright, report the specific blocker and which checks remain unverified.
+
+Run `npm run test:e2e` to build the frontend and run the full Playwright suite. You may run focused tests while developing, but they do not replace the full suite. Setup and prerequisites are documented in the README.
+
 ## Styling
 
 This project uses **Tailwind CSS v4** through the `@tailwindcss/vite` plugin configured in `vite.config.ts`. `src/index.css` imports Tailwind with `@import 'tailwindcss';`. Use Tailwind utility classes directly in JSX and put global CSS or Tailwind v4 theme customization in `src/index.css`. This scaffold does not need a Tailwind config file or PostCSS config.

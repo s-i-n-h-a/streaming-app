@@ -70,10 +70,12 @@ def find_source(source_id):
     return next((source for source in sources() if source.id == source_id), None)
 
 
-def caption_file(source):
+def caption_file(source, language=None):
     if source.kind != 'video' or source.demo:
         return None
-    path = source.path.with_suffix('.vtt')
+    if language is not None and language not in ('en', 'pt'):
+        return None
+    path = source.path.with_suffix(f'.{language}.vtt' if language else '.vtt')
     return path if path.is_file() and not path.is_symlink() else None
 
 
@@ -84,13 +86,29 @@ def is_cover(path):
     )
 
 
+def cover_revision(path):
+    stat = path.stat()
+    revision = f'{path.name}:{stat.st_size}:{stat.st_mtime_ns}'
+    return hashlib.sha256(fsencode(revision)).hexdigest()[:24]
+
+
+def cover_variants(path):
+    revision = cover_revision(path)
+    directory = PROCESSED / 'covers' / revision
+    variants = {size: f'/media/cover-variants/{revision}/{size}.webp'
+                for size in ('low', 'standard') if (directory / f'{size}.webp').is_file()}
+    return variants if len(variants) == 2 else None
+
+
 def cover_urls():
     if not COVERS.is_dir():
         return {}
     covers = {}
     for path in sorted(COVERS.iterdir()):
         if is_cover(path):
-            covers.setdefault(path.stem.casefold(), f'/media/covers/{quote(path.name)}')
+            covers.setdefault(path.stem.casefold(), {
+                'original': f'/media/covers/{quote(path.name)}', 'variants': cover_variants(path),
+            })
     return covers
 
 
@@ -192,8 +210,15 @@ def describe(source):
         for quality in LEGACY_FILES[source.kind]:
             size = file_size(legacy_file(source.kind, quality))
             entry['versions'][quality] = {'available': size is not None, 'bytes': size}
-    elif caption_file(source):
-        entry['captions'] = f'/media/captions/{source.id}.vtt'
+    else:
+        tracks = [
+            {'language': lang, 'label': label, 'url': f'/media/captions/{source.id}/{lang}.vtt'}
+            for lang, label in (('en', 'English'), ('pt', 'Português')) if caption_file(source, lang)
+        ]
+        if caption_file(source):
+            entry['captions'] = f'/media/captions/{source.id}.vtt'
+        if tracks:
+            entry['captionTracks'] = tracks
     return entry
 
 
