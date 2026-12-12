@@ -29,4 +29,6 @@ def frontend(path=''):
     return 'Build the frontend or run the Vite development server; see README.md.', 503
 
 if __name__ == '__main__':
+    from demo_setup import setup_demo
+    setup_demo()
     app.run(host='127.0.0.1', port=5001, threaded=True)

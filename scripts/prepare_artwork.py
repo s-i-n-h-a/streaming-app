@@ -16,20 +16,27 @@ ART = {
 }
 
 
-def main():
-    ffmpeg = ffmpeg_executable()
+def prepare_artwork(ffmpeg, names=None, missing_only=False):
     output = ROOT / 'optimized'
     output.mkdir(exist_ok=True)
-    for name, sprite in ART.items():
+    for name in (names if names is not None else ART):
+        sprite = ART[name]
         filters = []
         if sprite:
             columns, width, height, frame = sprite
             filters.append(f'crop={width}:{height}:{(frame % columns) * width}:{(frame // columns) * height}')
         for variant, limit, quality in [('low', 240, 55), ('standard', 960, 78)]:
+            target = output / f'{Path(name).stem}-{variant}.webp'
+            if missing_only and target.is_file():
+                continue
             scale = f"scale=w='min({limit},iw)':h=-1"
             run(ffmpeg, '-i', ROOT / name, '-vf', ','.join([*filters, scale]),
                 '-frames:v', '1', '-c:v', 'libwebp', '-quality', str(quality),
-                output / f'{Path(name).stem}-{variant}.webp')
+                target)
+
+
+def main():
+    prepare_artwork(ffmpeg_executable())
 
 
 if __name__ == '__main__':

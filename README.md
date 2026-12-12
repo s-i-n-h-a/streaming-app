@@ -25,6 +25,8 @@ PYTHONPATH=.deps python3 backend/web_server.py
 
 Open **http://127.0.0.1:5001**. For frontend development, leave Flask running, use `npm run dev -- --host 127.0.0.1` in another terminal, and open **http://127.0.0.1:8443**. On macOS, `start-server.command` and `start-app.command` start those two processes.
 
+When started in an interactive terminal using the command above or `start-server.command`, the server checks for the sample streams, catalogue artwork and Big Buck Bunny. If anything is missing, it asks whether to set it up. The full Bunny download is about 89 MiB, and preparing its streams with FFmpeg needs additional time and disk space. Say no to start without it. Noninteractive starts skip the prompt; run `PYTHONPATH=.deps python3 backend/demo_setup.py` later to check again. The Bunny video is by the Blender Foundation, [CC BY 3.0](https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_alt.webm); English and Portuguese caption credits are in `assets/demo-captions`.
+
 ## Test playback and compression
 
 - Open **Color and Motion** under **Movies** or **Sound Check** under **Podcasts** to compare in-app playback settings. Featured films and podcasts open their publisher pages. Their credited artwork is included locally.
