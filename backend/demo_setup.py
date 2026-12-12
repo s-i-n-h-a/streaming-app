@@ -30,8 +30,6 @@ ART_HASHES = {
     'daily-dweebs.webp': '7444c09f141673a577a07fee9b2d975849b342c1efad8d88d53535c62cf5ec68',
     'spring.webp': 'ffd8bc740edda28f2a4a01328548e86f4b0af36aaeaba7f6e05e5c4850049ad4',
     'color-and-motion.jpg': '1f63c39260f7a7a681ff7f16d24c84d931cacddbc325f10522d0f75e6622b37f',
-    'preserve-this-podcast.jpg': 'cf43595533826204fe2d4d41b1c078549c556110c5afe32de103e40299c75dcc',
-    'plain-txt-podcast.png': 'c2a157408dbb9b5de809383025f2c8ba22fb63a52372f7a0186248a7fddf65bf',
 }
 
 
@@ -84,9 +82,10 @@ def setup_error(step, error):
 def setup_demo(assume_yes=False):
     artwork = missing_artwork()
     bunny = bunny_source()
-    pending_samples = [source for source in DEMOS.values() if not describe(source)['renditions']]
+    sample = DEMOS['video']
+    sample_pending = not describe(sample)['renditions']
     bunny_unprepared = bunny is not None and describe(bunny) is None
-    if not artwork and bunny and not bunny_unprepared and not pending_samples:
+    if not artwork and bunny and not bunny_unprepared and not sample_pending:
         if assume_yes:
             print('Demo media is already ready.')
         return True
@@ -97,8 +96,8 @@ def setup_demo(assume_yes=False):
         print('  Big Buck Bunny is missing: download about 89 MiB from Wikimedia Commons and prepare it with FFmpeg.')
     elif bunny_unprepared:
         print('  Big Buck Bunny is present but needs FFmpeg preparation (no video download).')
-    if pending_samples:
-        print('  Generate the included video and audio samples locally with FFmpeg.')
+    if sample_pending:
+        print('  Generate the included video sample locally with FFmpeg.')
     print('  Preparation can take several minutes and requires additional disk space.')
     if not assume_yes:
         answer = ''
@@ -164,9 +163,9 @@ def setup_demo(assume_yes=False):
                     for quality in ('low', 'standard'):
                         filename = f'{Path(name).stem}-{quality}.webp'
                         shutil.copyfile(folder / 'optimized' / filename, built_art / filename)
-        for source in pending_samples:
-            step = f'encoding {source.title}'
-            prepare(ffmpeg, source)
+        if sample_pending:
+            step = f'encoding {sample.title}'
+            prepare(ffmpeg, sample)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         setup_error(step, error)
         other_media_ready = False

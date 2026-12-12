@@ -77,7 +77,7 @@ class DemoSetupTests(unittest.TestCase):
             prompt.assert_not_called()
             self.assertEqual(download.call_count, 2)
             self.assertEqual(download.call_args_list[0].args[0], demo_setup.BUNNY_URL)
-            self.assertEqual(prepare.call_count, len(demo_setup.DEMOS) + 1)
+            self.assertEqual([call.args[1] for call in prepare.call_args_list], [source, demo_setup.DEMOS['video']])
             prepare_artwork.assert_called_once_with('ffmpeg', ['sintel.jpg'], missing_only=True)
 
     def test_artwork_failure_keeps_bunny_and_reports_retry(self):

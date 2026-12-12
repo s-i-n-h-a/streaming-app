@@ -12,11 +12,15 @@ from media_library import is_library_title
 
 collections_api = Blueprint('collections', __name__)
 _schema_lock = Lock()
-VALID_TITLES = {'vid-01', 'vid-02', 'vid-03', 'vid-04', 'vid-05', 'vid-06', 'vid-07', 'aud-01', 'aud-02', 'aud-03', 'video-pattern'}
+VALID_TITLES = {'vid-01', 'vid-02', 'vid-03', 'vid-04', 'vid-05', 'vid-06', 'vid-07', 'video-pattern'}
+
+
+def is_podcast(title_id):
+    return title_id in {'aud-01', 'aud-02', 'aud-03'} or title_id.startswith('local-audio-')
 
 
 def valid_title(title_id):
-    return title_id in VALID_TITLES or is_library_title(title_id)
+    return title_id in VALID_TITLES or (not is_podcast(title_id) and is_library_title(title_id))
 
 
 @contextmanager
@@ -77,7 +81,7 @@ def can_edit(row, identity):
 
 def serialize(conn, row, identity):
     items = conn.execute('SELECT title_id FROM collection_items WHERE collection_id = ? ORDER BY added_at, title_id', (row['id'],)).fetchall()
-    return {'id': row['id'], 'name': row['name'], 'description': row['description'], 'createdAt': row['created_at'], 'items': [item['title_id'] for item in items], 'isMine': bool(identity and row['owner_hash'] == identity), 'ownerKnown': row['owner_hash'] is not None}
+    return {'id': row['id'], 'name': row['name'], 'description': row['description'], 'createdAt': row['created_at'], 'items': [item['title_id'] for item in items if not is_podcast(item['title_id'])], 'isMine': bool(identity and row['owner_hash'] == identity), 'ownerKnown': row['owner_hash'] is not None}
 
 
 @collections_api.get('/api/collections')

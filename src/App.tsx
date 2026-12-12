@@ -17,10 +17,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMediaPlayback } from './mediaPlayback';
 import type { CatalogEntry, ResumePosition } from './mediaPlayback';
 
-type Modality = 'video' | 'audio';
-type Quality = 'best' | 'save-data';
 type VideoQuality = 'auto' | '720p' | '480p' | '360p';
-type Section = 'Home' | 'Movies' | 'Series' | 'Podcasts' | 'My Library' | 'Explore collections';
+type Section = 'Home' | 'Movies' | 'Series' | 'My Library' | 'Explore collections';
 type AccountTab = 'Overview' | 'Membership' | 'Devices' | 'Privacy';
 type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'download' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume';
 
@@ -57,8 +55,6 @@ const catalogueArtwork: Record<string, Cover> = {
   'vid-06': artwork('daily-dweebs'),
   'vid-07': artwork('spring'),
   'video-pattern': artwork('color-and-motion'),
-  'aud-01': artwork('preserve-this-podcast'),
-  'aud-02': artwork('plain-txt-podcast'),
 };
 
 const publisherLinks: Record<string, string> = {
@@ -69,33 +65,28 @@ const publisherLinks: Record<string, string> = {
   'vid-05': 'https://studio.blender.org/projects/tears-of-steel/',
   'vid-06': 'https://studio.blender.org/projects/dailydweebs/',
   'vid-07': 'https://studio.blender.org/projects/spring/',
-  'aud-01': 'https://preservethispodcast.org/',
-  'aud-02': 'https://github.com/publishing-bitbytebit/PlainTxtPodcast#readme',
 };
 
 const catalogueTitles = [
-  { id: 'vid-01', modality: 'video' as const, category: 'Film', title: 'Big Buck Bunny', length: 'Short film', year: '2008', genre: 'Animation', description: 'A gentle rabbit takes on three woodland troublemakers.', shade: 'from-zinc-200 to-zinc-950', progress: 38 },
-  { id: 'vid-02', modality: 'video' as const, category: 'Film', title: 'Sintel', length: 'Short film', year: '2010', genre: 'Fantasy', description: 'A young traveler searches for the dragon she once rescued.', shade: 'from-zinc-400 to-black', progress: 67 },
-  { id: 'vid-05', modality: 'video' as const, category: 'Film', title: 'Tears of Steel', length: 'Short film', year: '2012', genre: 'Sci-Fi', description: 'A team in a future Amsterdam sets out to stop an army of robots.', shade: 'from-zinc-300 to-zinc-800', progress: 14 },
-  { id: 'vid-07', modality: 'video' as const, category: 'Film', title: 'Spring', length: 'Short film', year: '2019', genre: 'Fantasy', description: 'A young shepherd and her dog encounter ancient spirits as winter comes to an end.', shade: 'from-zinc-200 to-zinc-800', progress: 29 },
-  { id: 'vid-03', modality: 'video' as const, category: 'Series', title: 'Caminandes', length: 'Animated series', year: '', genre: 'Animation', description: 'A llama named Koro finds that even simple errands can become adventures in Patagonia.', shade: 'from-zinc-100 to-zinc-700', progress: 22 },
-  { id: 'vid-04', modality: 'video' as const, category: 'Film', title: 'Coffee Run', length: 'Short film', year: '2020', genre: 'Animation', description: 'A young woman races through bittersweet memories of a past relationship.', shade: 'from-zinc-700 to-black', progress: 51 },
-  { id: 'vid-06', modality: 'video' as const, category: 'Film', title: 'The Daily Dweebs', length: 'Short film', year: '2017', genre: 'Comedy', description: 'A backyard filled with unruly animals turns an ordinary day into chaos.', shade: 'from-zinc-500 to-zinc-950', progress: 44 },
-  { id: 'video-pattern', modality: 'video' as const, category: 'Film', title: 'Color and Motion', length: '30 seconds', year: '', genre: 'Video', description: 'A geometric color pattern with a steady tone for comparing playback quality.', shade: 'from-zinc-300 to-zinc-900', progress: 0 },
-  { id: 'aud-01', modality: 'audio' as const, category: 'Podcast', title: 'Preserve This Podcast', length: '5-part series', year: '', genre: 'Culture', description: 'Archivists explore how podcasters can protect their recordings from digital decay.', shade: 'from-zinc-200 to-zinc-800', progress: 45 },
-  { id: 'aud-02', modality: 'audio' as const, category: 'Podcast', title: 'plain.txt podcast', length: '', year: '2019', genre: 'Technology', description: 'Conversations about accessibility, collaboration, and digital humanities.', shade: 'from-zinc-400 to-zinc-950', progress: 73 },
-  { id: 'aud-03', modality: 'audio' as const, category: 'Podcast', title: 'Sound Check', length: '30 seconds', year: '', genre: 'Technology', description: 'A steady tone for comparing audio quality settings.', shade: 'from-zinc-300 to-zinc-900', progress: 18 },
+  { id: 'vid-01', category: 'Film', title: 'Big Buck Bunny', length: 'Short film', year: '2008', genre: 'Animation', description: 'A gentle rabbit takes on three woodland troublemakers.', shade: 'from-zinc-200 to-zinc-950', progress: 38 },
+  { id: 'vid-02', category: 'Film', title: 'Sintel', length: 'Short film', year: '2010', genre: 'Fantasy', description: 'A young traveler searches for the dragon she once rescued.', shade: 'from-zinc-400 to-black', progress: 67 },
+  { id: 'vid-05', category: 'Film', title: 'Tears of Steel', length: 'Short film', year: '2012', genre: 'Sci-Fi', description: 'A team in a future Amsterdam sets out to stop an army of robots.', shade: 'from-zinc-300 to-zinc-800', progress: 14 },
+  { id: 'vid-07', category: 'Film', title: 'Spring', length: 'Short film', year: '2019', genre: 'Fantasy', description: 'A young shepherd and her dog encounter ancient spirits as winter comes to an end.', shade: 'from-zinc-200 to-zinc-800', progress: 29 },
+  { id: 'vid-03', category: 'Series', title: 'Caminandes', length: 'Animated series', year: '', genre: 'Animation', description: 'A llama named Koro finds that even simple errands can become adventures in Patagonia.', shade: 'from-zinc-100 to-zinc-700', progress: 22 },
+  { id: 'vid-04', category: 'Film', title: 'Coffee Run', length: 'Short film', year: '2020', genre: 'Animation', description: 'A young woman races through bittersweet memories of a past relationship.', shade: 'from-zinc-700 to-black', progress: 51 },
+  { id: 'vid-06', category: 'Film', title: 'The Daily Dweebs', length: 'Short film', year: '2017', genre: 'Comedy', description: 'A backyard filled with unruly animals turns an ordinary day into chaos.', shade: 'from-zinc-500 to-zinc-950', progress: 44 },
+  { id: 'video-pattern', category: 'Film', title: 'Color and Motion', length: '30 seconds', year: '', genre: 'Video', description: 'A geometric color pattern with a steady tone for comparing playback quality.', shade: 'from-zinc-300 to-zinc-900', progress: 0 },
 ];
-type Title = Omit<(typeof catalogueTitles)[number], 'modality'> & {
-  modality: Modality;
+type Title = (typeof catalogueTitles)[number] & {
   episodes?: number;
 };
 
 const genresBySection: Partial<Record<Section, string[]>> = {
   Movies: ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Music', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller', 'War', 'Western'],
   Series: ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Kids', 'Mystery', 'Reality', 'Romance', 'Sci-Fi', 'Thriller'],
-  Podcasts: ['Arts', 'Business', 'Comedy', 'Culture', 'Education', 'Fiction', 'Health & Fitness', 'History', 'Music', 'News', 'Science', 'Society', 'Sports', 'Technology', 'True Crime'],
 };
+
+const headerControl = 'header-control glass-panel h-10 rounded-full text-[#eeeeee] focus-within:ring-2 focus-within:ring-[#cdf100] focus-within:ring-offset-2';
 
 const formatTime = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
@@ -134,10 +125,10 @@ export default function App() {
       if (saved !== null) {
         const parsed: unknown = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed.filter((id): id is string => typeof id === 'string' &&
-          (catalogueTitles.some(item => item.id === id) || /^local-(video|audio)-[0-9a-f]{24}$/.test(id)));
+          (catalogueTitles.some(item => item.id === id) || /^local-video-[0-9a-f]{24}$/.test(id)));
       }
     } catch { /* Continue with the prototype's initial saved titles. */ }
-    return ['vid-03', 'aud-01'];
+    return ['vid-03'];
   });
   const [activity, setActivity] = useState<ActivityEntry[]>(() => {
     try { return parseActivity(localStorage.getItem('viewing-activity')); } catch { return []; }
@@ -228,11 +219,7 @@ export default function App() {
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
   const [videoQuality, setVideoQuality] = useState<VideoQuality>('auto');
   const [activeVideoHeight, setActiveVideoHeight] = useState(0);
-  const [audioQuality, setAudioQuality] = useState<Quality>('best');
-  const [audioTrack, setAudioTrack] = useState('English');
   const [captionSize, setCaptionSize] = useState('Medium');
-  const [playbackSpeed, setPlaybackSpeed] = useState('1×');
-  const [playbackMode, setPlaybackMode] = useState<Modality>('video');
   const [qualityNotice, setQualityNotice] = useState('');
   const [captions, setCaptions] = useState(false);
   const [autoCaptions, setAutoCaptions] = useState(false);
@@ -242,23 +229,20 @@ export default function App() {
   const captionTrackRef = useRef<HTMLTrackElement | null>(null);
   const playerFullscreenRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const activeMedia = () => playbackMode === 'video' ? videoRef.current : audioRef.current;
+  const activeMedia = () => videoRef.current;
   const resumeRef = useRef<ResumePosition | null>(null);
   const bunny = catalog?.find(entry => !entry.demo && entry.kind === 'video' && entry.title.toLowerCase() === 'big buck bunny');
   const content = useMemo<Title[]>(() => [
     ...catalogueTitles,
-    ...(catalog ?? []).filter(entry => !entry.demo && entry.id !== bunny?.id).map(entry => ({
-      id: entry.id, modality: entry.kind, title: entry.title,
-      category: entry.kind === 'video' ? 'Film' : 'Podcast',
-      genre: entry.kind === 'video' ? 'Video' : 'Audio',
+    ...(catalog ?? []).filter(entry => entry.kind === 'video' && !entry.demo && entry.id !== bunny?.id).map(entry => ({
+      id: entry.id, title: entry.title, category: 'Film', genre: 'Video',
       length: '', year: '', description: 'From the media server.',
       shade: 'from-zinc-300 to-zinc-900', progress: 0,
     })),
   ], [catalog, bunny?.id]);
   const posterImages = useMemo(() => {
     const images = { ...catalogueArtwork };
-    for (const entry of catalog ?? []) if (entry.coverImages || entry.coverImage) images[entry.id] = entry.coverImages ?? entry.coverImage!;
+    for (const entry of catalog ?? []) if (entry.kind === 'video' && (entry.coverImages || entry.coverImage)) images[entry.id] = entry.coverImages ?? entry.coverImage!;
     return images;
   }, [catalog]);
 
@@ -297,7 +281,6 @@ export default function App() {
     section === 'Home' ||
     (section === 'Movies' && item.category === 'Film') ||
     (section === 'Series' && item.category === 'Series') ||
-    (section === 'Podcasts' && item.modality === 'audio') ||
     (section === 'My Library' && library.includes(item.id))
   );
   const genreOptions = ['All genres', ...Array.from(new Set([...(genresBySection[section] ?? []), ...sectionItems.map((item) => item.genre)])).sort()];
@@ -306,15 +289,14 @@ export default function App() {
       section === 'Home' ||
       (section === 'Movies' && item.category === 'Film') ||
       (section === 'Series' && item.category === 'Series') ||
-      (section === 'Podcasts' && item.modality === 'audio') ||
       (section === 'My Library' && library.includes(item.id));
     const matchesGenre = genreFilter === 'All genres' || item.genre === genreFilter;
     return matchesSection && matchesGenre && item.title.toLowerCase().includes(query.toLowerCase());
   });
   const isLocalTitle = selected.id.startsWith('local-');
   const mediaEntry = selected.id === 'vid-01' && bunny ? bunny : catalog?.find(entry =>
-    isLocalTitle ? entry.id === selected.id : entry.demo && entry.kind === playbackMode);
-  const captionTracks = playbackMode !== 'video' ? [] : selected.id === 'video-pattern'
+    isLocalTitle ? entry.id === selected.id : entry.demo && entry.kind === 'video');
+  const captionTracks = selected.id === 'video-pattern'
     ? [{ language: 'en', label: 'English', url: '/captions/color-and-motion.vtt' }]
     : mediaEntry?.captionTracks?.length ? mediaEntry.captionTracks
     : mediaEntry?.captions ? [{ language: 'en', label: 'English', url: mediaEntry.captions }] : [];
@@ -339,16 +321,16 @@ export default function App() {
     return () => { track.removeEventListener('cuechange', updateCaption); };
   }, [captionsVisible, captionSource, playerOpen]);
 
-  const adaptive = playbackMode === 'video' && videoQuality === 'auto' ? mediaEntry?.adaptive : null;
-  const profile = playbackMode === 'audio' ? audioQuality : videoQuality === 'auto' ? '720p' : videoQuality;
+  const adaptive = videoQuality === 'auto' ? mediaEntry?.adaptive : null;
+  const profile = videoQuality === 'auto' ? '720p' : videoQuality;
   const rendition = mediaEntry?.renditions?.[profile];
-  const legacyQuality = profile === '360p' || profile === 'save-data' ? 'save-data' : 'best';
+  const legacyQuality = profile === '360p' ? 'save-data' : 'best';
   const playlist = adaptive ?? rendition?.playlist ?? null;
-  const file = rendition?.file ?? `/media/${playbackMode}/${legacyQuality}`;
+  const file = rendition?.file ?? `/media/video/${legacyQuality}`;
   const activeProfile = adaptive && activeVideoHeight ? `${activeVideoHeight}p` : profile;
   const selectedBytes = mediaEntry?.renditions?.[activeProfile]?.bytes ?? mediaEntry?.versions?.[legacyQuality]?.bytes;
   const ready = playerOpen && catalog !== null;
-  useMediaPlayback(playbackMode === 'video' ? videoRef : audioRef, ready ? playlist : null,
+  useMediaPlayback(videoRef, ready ? playlist : null,
     ready ? file : null, resumeRef, setQualityNotice, setPlaying);
 
   useEffect(() => {
@@ -371,12 +353,11 @@ export default function App() {
 
   const openPlayer = (item: Title, episode = selectedEpisode) => {
     const sameSource = item.id === selected.id ||
-      (!item.id.startsWith('local-') && !isLocalTitle && item.modality === playbackMode);
+      (!item.id.startsWith('local-') && !isLocalTitle);
     const previous = activeMedia();
     setSelected(item);
     if (item.episodes) setSelectedEpisode(episode);
     setEpisodePicker(null);
-    setPlaybackMode(item.modality);
     setPlayerOpen(true);
     setPlaying(Boolean(playerOpen && sameSource && previous && !previous.paused));
     setSettingsOpen(false);
@@ -425,17 +406,9 @@ export default function App() {
     setQualityNotice('');
   };
 
-  const changeAudioQuality = (value: Quality) => {
-    if (value === audioQuality) return;
-    rememberPosition();
-    setAudioQuality(value);
-    setQualityNotice('');
-  };
-
   const loadMediaMetadata = (media: HTMLMediaElement) => {
     media.volume = volume / 100;
     media.muted = muted;
-    if (playbackMode === 'audio') media.playbackRate = Number(playbackSpeed.replace('×', ''));
     updateMediaDuration(media);
     const previous = resumeRef.current;
     resumeRef.current = null;
@@ -553,7 +526,7 @@ export default function App() {
     <article key={item.id} className={`group w-[calc((100vw-60px)/2)] max-w-[190px] shrink-0 ${horizontal ? 'snap-start' : ''}`}>
       <div className="poster-slot relative aspect-square overflow-hidden rounded-xl">
         <button onClick={() => openDetails(item)} className="absolute inset-0 w-full overflow-hidden rounded-none text-left" aria-label={`View ${item.title}`}>
-          {posterImages[item.id] ? <Artwork cover={posterImages[item.id]} className="absolute inset-0 size-full transition-transform duration-500 group-hover:scale-105" /> : <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-[#eeeeee]/50"><Icon name={item.modality === 'audio' ? 'volume' : 'play'} size={42} /></span>}
+          {posterImages[item.id] ? <Artwork cover={posterImages[item.id]} className="absolute inset-0 size-full transition-transform duration-500 group-hover:scale-105" /> : <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-[#eeeeee]/50"><Icon name="play" size={42} /></span>}
         </button>
         {showProgress && <div className="absolute inset-x-0 bottom-0 h-1 bg-[#202020]/20"><div className="h-full bg-[#cdf100]" style={{ width: `${item.progress}%` }} /></div>}
       </div>
@@ -587,7 +560,7 @@ export default function App() {
         togglePlayback();
       } else if (key === 'm') {
         toggleMuted();
-      } else if (key === 'c' && playbackMode === 'video') {
+      } else if (key === 'c') {
         toggleCaptions();
       } else if (key === 'n' && selected.episodes) {
         playNextEpisode();
@@ -597,7 +570,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [playerOpen, playing, muted, captions, hasCaptions, playbackMode, selected, selectedEpisode]);
+  }, [playerOpen, playing, muted, captions, hasCaptions, selected, selectedEpisode]);
 
   return (
     <div className="app-shell min-h-screen bg-[#202020] text-[#eeeeee]">
@@ -615,28 +588,29 @@ export default function App() {
               setListView('');
               setMobileMenuOpen(false);
             }}
-            className="flex shrink-0 items-center gap-2 text-xl font-black tracking-[-0.05em]"
-            aria-label="Go to home"
+            className="brand-link flex shrink-0 items-center gap-2 text-xl font-black tracking-[-0.05em] text-[#cdf100]"
+            aria-label="Floppy home"
           >
-            <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-[#003339] text-xl leading-none text-[#cdf100]">✳</span> Stream Library
+            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="size-9 object-contain" width={36} height={36} />
+            Floppy
           </a>
           <nav className="hidden h-full items-center gap-2 lg:flex" aria-label="Primary navigation">
-            {(['Home', 'Movies', 'Series', 'Podcasts', 'My Library'] as Section[]).map((item) => (
+            {(['Home', 'Movies', 'Series', 'My Library'] as Section[]).map((item) => (
               <button key={item} onClick={() => { if (section !== item) { const url = new URL(window.location.href); url.searchParams.delete('collection'); url.searchParams.delete('explore'); window.history.replaceState(null, '', url); } setSection(item); setQuery(''); setGenreFilter('All genres'); setDetail(null); setAccountOpen(false); setListView(''); }} aria-current={(section === item || item === 'My Library' && section === 'Explore collections') && !accountOpen ? 'page' : undefined} className="px-3 py-2 text-sm font-bold text-[#eeeeee] hover:text-[#cdf100]"><span>{item}</span></button>
             ))}
           </nav>
-          <label className="ml-auto hidden w-full max-w-[220px] items-center gap-2 text-[#eeeeee] rounded-full glass-panel border border-[#eeeeee]/25 bg-[#003339] px-4 py-2 focus-within:ring-2 focus-within:ring-[#cdf100] focus-within:ring-offset-2 lg:flex">
+          <label className={`${headerControl} ml-auto hidden w-full max-w-[220px] items-center gap-2 px-4 lg:flex`}>
             <Icon name="search" size={17} />
             <input value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} />
           </label>
           <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className={`${mobileMenuOpen ? 'hidden' : 'grid'} ml-auto size-10 place-items-center rounded-none text-[#eeeeee] hover:text-[#cdf100] lg:hidden`} aria-expanded={mobileMenuOpen} aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}><Icon name={mobileMenuOpen ? 'close' : 'menu'} size={22} /></button>
-          <button onClick={() => { setAccountOpen(true); setAccountTab('Overview'); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`size-9 shrink-0 place-items-center rounded-full border border-[#eeeeee]/25 text-xs font-black ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'} ${accountOpen ? 'bg-[#003339] text-[#eeeeee]' : ''}`} aria-label="Account settings">{profilePictures[1] ? <img src={profilePictures[1]} alt="" className="size-full rounded-full object-cover" /> : 'A'}</button>
+          <button onClick={() => { setAccountOpen(true); setAccountTab('Overview'); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`${headerControl} w-10 shrink-0 place-items-center text-xs font-black hover:text-[#cdf100] ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'}`} aria-label="Account settings">{profilePictures[1] ? <img src={profilePictures[1]} alt="" className="size-7 rounded-full object-cover" /> : 'A'}</button>
         </div>
         {mobileMenuOpen && (
           <div className="mobile-menu absolute inset-x-0 top-0 z-50 h-dvh overflow-y-auto bg-[#202020] px-7 pb-10 pt-5 shadow-2xl sm:px-10 lg:hidden">
             <div className="flex items-center gap-3"><label className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-[#eeeeee]/25 bg-[#003339] px-4 py-3 text-[#eeeeee]"><Icon name="search" size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') setMobileMenuOpen(false); }} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} /></label><button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation" className="grid size-11 shrink-0 place-items-center rounded-full border border-[#eeeeee]/25 bg-[#003339]"><Icon name="close" size={20} /></button></div>
             <nav className="mt-8 grid" aria-label="Mobile navigation">
-              {(['Home', 'Movies', 'Series', 'Podcasts', 'My Library'] as Section[]).map((item) => (
+              {(['Home', 'Movies', 'Series', 'My Library'] as Section[]).map((item) => (
                 <button key={item} onClick={() => { if (section !== item) { const url = new URL(window.location.href); url.searchParams.delete('collection'); url.searchParams.delete('explore'); window.history.replaceState(null, '', url); } setSection(item); setQuery(''); setGenreFilter('All genres'); setDetail(null); setAccountOpen(false); setListView(''); setMobileMenuOpen(false); }} className={`flex items-center rounded-none border-b border-[#eeeeee]/20 py-5 text-left text-xl font-semibold hover:text-[#cdf100] ${(section === item || item === 'My Library' && section === 'Explore collections') && !accountOpen ? 'text-[#cdf100]' : 'text-[#eeeeee]'}`}><span>{item}</span></button>
               ))}
             </nav>
@@ -710,7 +684,7 @@ export default function App() {
                 <CollectionPrivacy />
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><h2 className="text-xl font-black">Playback preferences</h2><div className="mt-5 space-y-5"><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Autoplay next episode</p><p className="mt-1 text-xs text-[#eeeeee]/75">Continue series without interruption.</p></div><Switch label="Autoplay next episode" checked={autoplay} onChange={setAutoplay} /></div><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Product updates</p><p className="mt-1 text-xs text-[#eeeeee]/75">Occasional email about new features.</p></div><Switch label="Product updates" checked={marketing} onChange={setMarketing} /></div></div></div>
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><div className="flex items-start gap-4"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#003339] text-[#eeeeee] shadow-2xl"><Icon name="shield" /></span><div><h2 className="text-xl font-black">Security</h2><p className="mt-1 text-sm text-[#eeeeee]/75">Protect your account and sessions.</p></div></div><div className="mt-6 divide-y divide-[#eeeeee]/10 border-y border-[#eeeeee]/20"><div className="flex items-center justify-between py-4"><div><p className="text-sm font-bold">Password</p><p className="mt-1 text-xs text-[#eeeeee]/75">Last changed 3 months ago</p></div><button onClick={() => setAccountNotice('Password reset instructions were prepared.')} className="text-xs font-black underline">Change</button></div><div className="flex items-center justify-between py-4"><div><p className="text-sm font-bold">Two-step verification</p><p className="mt-1 text-xs text-[#eeeeee]/75">Require a code on new devices.</p></div><Switch label="Two-step verification" checked={twoStep} onChange={(enabled) => { setTwoStep(enabled); setAccountNotice(`Two-step verification ${enabled ? 'enabled' : 'disabled'}.`); }} /></div></div></div>
-                <ViewingActivity activity={activity} onClear={() => setActivity([])} titleIds={content.map(item => item.id)} preferences={{ autoplay, marketing, wifiDownloads, autoCaptions }} />
+                <ViewingActivity activity={activity.filter(entry => entry.category !== 'Podcast' && !entry.id.startsWith('local-audio-'))} onClear={() => setActivity([])} titleIds={content.map(item => item.id)} preferences={{ autoplay, marketing, wifiDownloads, autoCaptions }} />
               </div>
               </div>
             </details>
@@ -728,9 +702,9 @@ export default function App() {
                 <p className="mt-6 max-w-lg text-base leading-7 text-[#eeeeee]/85">{detail.description}</p>
                 <div className="mt-8 flex flex-wrap gap-3">
                   {publisherLinks[detail.id] && !(detail.id === 'vid-01' && bunny) ? (
-                    <a href={publisherLinks[detail.id]} target="_blank" rel="noreferrer" className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> {detail.id === 'aud-02' ? 'Visit show' : detail.modality === 'video' ? 'Watch' : 'Listen'}</a>
+                    <a href={publisherLinks[detail.id]} target="_blank" rel="noreferrer" className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> Watch</a>
                   ) : (
-                    <button onClick={() => requestPlayback(detail)} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> {detail.modality === 'video' ? 'Watch' : 'Listen'}</button>
+                    <button onClick={() => requestPlayback(detail)} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> Watch</button>
                   )}
                   <button onClick={() => toggleLibrary(detail.id)} aria-label={library.includes(detail.id) ? 'Manage saved title and collections' : 'Save to library'} title={library.includes(detail.id) ? 'Manage collections' : undefined} className={`action-secondary flex h-11 items-center justify-center gap-2 self-center text-xs font-bold ${library.includes(detail.id) ? 'w-11 border-[#cdf100] text-[#cdf100]' : 'px-4'}`}><Icon name="bookmark" size={17} />{!library.includes(detail.id) && <span>Save to library</span>}</button>
                   {!publisherLinks[detail.id] && <button onClick={() => toggleDownload(detail.id)} aria-label={downloads.includes(detail.id) ? 'Remove download' : 'Download'} title={downloads.includes(detail.id) ? 'Remove download' : undefined} className={`action-secondary flex h-11 items-center justify-center gap-2 self-center text-xs font-bold ${downloads.includes(detail.id) ? 'w-11 border-[#cdf100] text-[#cdf100]' : 'px-4'}`}><Icon name={downloads.includes(detail.id) ? 'check' : 'download'} size={17} />{!downloads.includes(detail.id) && <span>Download</span>}</button>}
@@ -784,7 +758,7 @@ export default function App() {
                 <div className="mb-10 border-b border-[#eeeeee]/25 pb-6">
                   <div className="flex flex-wrap items-end justify-between gap-4">
                     <h1 className="text-4xl font-black tracking-[-0.05em]">{section}</h1>
-                    {(['Movies', 'Series', 'Podcasts'] as Section[]).includes(section) && <label className="flex items-center text-sm font-bold"><span className="relative inline-flex items-center"><select aria-label="Filter by genre" value={genreFilter} onChange={(event) => setGenreFilter(event.target.value)} className="appearance-none rounded-full glass-panel border border-[#eeeeee]/25 bg-[#003339] py-2 pl-4 pr-10 text-sm font-bold hover:bg-[#003339]">{genreOptions.map((genre) => <option key={genre}>{genre}</option>)}</select><Chevron direction="down" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xl" /></span></label>}
+                    {(['Movies', 'Series'] as Section[]).includes(section) && <label className="flex items-center text-sm font-bold"><span className="relative inline-flex items-center"><select aria-label="Filter by genre" value={genreFilter} onChange={(event) => setGenreFilter(event.target.value)} className="appearance-none rounded-full glass-panel border border-[#eeeeee]/25 bg-[#003339] py-2 pl-4 pr-10 text-sm font-bold hover:bg-[#003339]">{genreOptions.map((genre) => <option key={genre}>{genre}</option>)}</select><Chevron direction="down" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xl" /></span></label>}
                   </div>
                 </div>
               )}
@@ -801,7 +775,7 @@ export default function App() {
                 <>
                   {renderShelf('Continue watching', available.filter((item) => item.progress > 20), true, section === 'Home')}
                   {renderShelf('Most popular', [...available].reverse(), false, section === 'Home')}
-                  {renderShelf(section === 'Podcasts' ? 'More to listen to' : 'Recommended for you', available.slice(1).concat(available.slice(0, 1)), false, section === 'Home')}
+                  {renderShelf('Recommended for you', available.slice(1).concat(available.slice(0, 1)), false, section === 'Home')}
                 </>
               ) : (
                 <div className="border border-dashed border-[#eeeeee]/50 py-16 text-center"><p className="font-bold">No titles found</p></div>
@@ -824,44 +798,22 @@ export default function App() {
           <div className="relative h-full min-h-0">
             <div className="flex h-full flex-col">
               <div className="player-stage relative flex flex-1 items-center justify-center overflow-hidden">
-                
-                {playbackMode === 'video' && (
-                  <video
-                    ref={videoRef}
-                    className={`absolute inset-0 h-full w-full bg-[#202020] object-contain captions-${captionSize.toLowerCase()}`}
-                    playsInline
-                    onLoadedMetadata={(event) => loadMediaMetadata(event.currentTarget)}
-                    onResizeCapture={(event) => setActiveVideoHeight(event.currentTarget.videoHeight)}
-                    onDurationChange={(event) => updateMediaDuration(event.currentTarget)}
-                    onTimeUpdate={(event) => updateMediaTime(event.currentTarget)}
-                    onPlay={() => { setPlaying(true); recordViewing(); }}
-                    onPause={() => setPlaying(false)}
-                    onEnded={() => setPlaying(false)}
-                  >
-                    {captionSource && <track key={captionSource} ref={captionTrackRef} kind="captions" label={selectedCaption.label} srcLang={selectedCaption.language} src={captionSource}
-                      onError={() => { setCaptionError(captionSource); noise.dismiss(); setQualityNotice('Subtitles could not be loaded.'); }} />}
-                  </video>
-                )}
+                <video
+                  ref={videoRef}
+                  className={`absolute inset-0 h-full w-full bg-[#202020] object-contain captions-${captionSize.toLowerCase()}`}
+                  playsInline
+                  onLoadedMetadata={(event) => loadMediaMetadata(event.currentTarget)}
+                  onResizeCapture={(event) => setActiveVideoHeight(event.currentTarget.videoHeight)}
+                  onDurationChange={(event) => updateMediaDuration(event.currentTarget)}
+                  onTimeUpdate={(event) => updateMediaTime(event.currentTarget)}
+                  onPlay={() => { setPlaying(true); recordViewing(); }}
+                  onPause={() => setPlaying(false)}
+                  onEnded={() => setPlaying(false)}
+                >
+                  {captionSource && <track key={captionSource} ref={captionTrackRef} kind="captions" label={selectedCaption.label} srcLang={selectedCaption.language} src={captionSource}
+                    onError={() => { setCaptionError(captionSource); noise.dismiss(); setQualityNotice('Subtitles could not be loaded.'); }} />}
+                </video>
                 {captionsVisible && activeCaption && <div aria-label="Captions" className={`pointer-events-none absolute bottom-32 left-1/2 z-20 w-[90%] -translate-x-1/2 whitespace-pre-line text-center font-semibold text-white sm:bottom-36 ${captionSize === 'Small' ? 'text-sm' : captionSize === 'Large' ? 'text-2xl' : 'text-lg'}`}><span className="rounded bg-black/85 px-2 py-1 [box-decoration-break:clone]">{activeCaption}</span></div>}
-                {playbackMode === 'audio' && (
-                  <audio
-                    ref={audioRef}
-                    onLoadedMetadata={(event) => loadMediaMetadata(event.currentTarget)}
-                    onDurationChange={(event) => updateMediaDuration(event.currentTarget)}
-                    onTimeUpdate={(event) => updateMediaTime(event.currentTarget)}
-                    onPlay={() => { setPlaying(true); recordViewing(); }}
-                    onPause={() => setPlaying(false)}
-                    onEnded={() => setPlaying(false)}
-                  />
-                )}
-                {playbackMode === 'audio' && (
-                  <div className="relative z-10 flex w-full max-w-2xl flex-col items-center px-8">
-                    <div className="audio-art grid aspect-square w-[min(42vw,16rem)] place-items-center rounded-3xl border"><Icon name="volume" size={68} /></div>
-                    <div className="mt-6 flex h-12 w-full items-end justify-center gap-1 sm:mt-12 sm:h-16">
-                      {Array.from({ length: 48 }).map((_, index) => <span key={index} className="audio-wave w-1 rounded-full" style={{ height: `${18 + (index * 19 % 47)}px` }} />)}
-                    </div>
-                  </div>
-                )}
 
                 {!playing && <button onClick={togglePlayback} aria-label="Play" className="absolute inset-0 z-20 m-auto grid size-20 place-items-center rounded-full bg-[#cdf100] text-[#202020]"><Icon name="play" size={30} /></button>}
                 {qualityNotice && <button onClick={() => setQualityNotice('')} role="status" aria-live="polite" className="absolute left-1/2 top-16 z-20 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 border border-[#eeeeee]/30 bg-[#202020]/85 px-4 py-3 text-left text-xs font-semibold leading-5 shadow-xl">{qualityNotice}<span className="ml-3 text-[#eeeeee]/65">Dismiss</span></button>}
@@ -885,7 +837,7 @@ export default function App() {
                     <div className="ml-auto flex items-center justify-end gap-1 sm:gap-4">
                       {selected.episodes && <button onClick={() => setEpisodePicker(selected)} className="border border-[#eeeeee]/40 px-3 py-1.5 text-[10px] font-bold uppercase">Episodes</button>}
                       {selected.episodes && <button onClick={playNextEpisode} disabled={selectedEpisode >= selected.episodes} className="flex items-center gap-2 border border-[#eeeeee]/40 px-3 py-1.5 text-[10px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-30" aria-label="Play next episode"><Icon name="next" size={15} /> Next</button>}
-                      {playbackMode === 'video' && <button onClick={() => { setAccessibilityOpen(!accessibilityOpen); setSettingsOpen(false); }} className={`grid size-9 place-items-center ${accessibilityOpen || captionsVisible ? 'bg-[#003339] text-[#eeeeee]' : 'bg-[#003339]/10 hover:bg-[#003339]/20'}`} aria-label="Subtitle and accessibility settings" aria-expanded={accessibilityOpen}><Icon name="captions" size={22} /></button>}
+                      <button onClick={() => { setAccessibilityOpen(!accessibilityOpen); setSettingsOpen(false); }} className={`grid size-9 place-items-center ${accessibilityOpen || captionsVisible ? 'bg-[#003339] text-[#eeeeee]' : 'bg-[#003339]/10 hover:bg-[#003339]/20'}`} aria-label="Subtitle and accessibility settings" aria-expanded={accessibilityOpen}><Icon name="captions" size={22} /></button>
                       <button onClick={() => { setSettingsOpen(!settingsOpen); setAccessibilityOpen(false); }} className={`grid size-9 place-items-center bg-[#003339]/10 hover:bg-[#003339]/20 ${settingsOpen ? 'bg-[#003339] text-[#eeeeee]' : ''}`} aria-label="Playback settings" aria-expanded={settingsOpen}><Icon name="sliders" size={21} /></button>
                     </div>
                   </div>
@@ -897,56 +849,26 @@ export default function App() {
               <aside role="dialog" aria-label="Playback settings" className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-6">
                 <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#eeeeee]/20 bg-[#202020] px-4 py-3"><div><h2 className="font-black">Playback settings</h2><p className="mt-0.5 text-[11px] text-[#eeeeee]/75">Changes apply right away</p></div><button onClick={() => setSettingsOpen(false)} className="grid size-8 place-items-center rounded-full bg-[#003339]" aria-label="Close settings"><Icon name="close" size={17} /></button></div>
                 <div className="space-y-5 p-4">
-                  {playbackMode === 'video' && (
-                    <label className="block">
-                      <span className="mb-2 block text-xs font-bold text-[#eeeeee]/85">Video quality</span>
-                      <select value={videoQuality} onChange={(event) => changeVideoQuality(event.target.value as VideoQuality)} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
-                        <option value="auto" disabled={!mediaEntry?.adaptive}>Auto (adaptive)</option>
-                        <option value="720p">720p (Best quality)</option>
-                        <option value="480p" disabled={!mediaEntry?.renditions?.['480p']}>480p</option>
-                        <option value="360p">360p (Data saver)</option>
-                      </select>
-                      {adaptive && activeVideoHeight > 0 && <span className="mt-2 block text-[11px] text-[#eeeeee]/75">Playing at {activeVideoHeight}p</span>}
-                    </label>
-                  )}
-
-                  {playbackMode === 'audio' && (
-                    <section>
-                      <h3 className="mb-2 text-xs font-bold text-[#eeeeee]/85">Quality mode</h3>
-                      <select aria-label="Audio quality" value={audioQuality} onChange={(event) => changeAudioQuality(event.target.value as Quality)} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
-                        <option value="best">Best quality</option>
-                        <option value="save-data">Data saver</option>
-                      </select>
-                    </section>
-                  )}
+                  <label className="block">
+                    <span className="mb-2 block text-xs font-bold text-[#eeeeee]/85">Video quality</span>
+                    <select value={videoQuality} onChange={(event) => changeVideoQuality(event.target.value as VideoQuality)} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                      <option value="auto" disabled={!mediaEntry?.adaptive}>Auto (adaptive)</option>
+                      <option value="720p">720p (Best quality)</option>
+                      <option value="480p" disabled={!mediaEntry?.renditions?.['480p']}>480p</option>
+                      <option value="360p">360p (Data saver)</option>
+                    </select>
+                    {adaptive && activeVideoHeight > 0 && <span className="mt-2 block text-[11px] text-[#eeeeee]/75">Playing at {activeVideoHeight}p</span>}
+                  </label>
 
                   <div className="flex items-center justify-between border border-[#eeeeee]/20 bg-[#003339] p-3">
                     <p className="text-xs font-bold">Compressed file size</p>
                     <span className="text-lg font-black text-[#eeeeee]">{selectedBytes == null ? 'Unavailable' : `${(selectedBytes / 1000000).toFixed(2)} MB`}</span>
                   </div>
-
-                  {selected.category === 'Podcast' && (
-                    <section className="border-t border-[#eeeeee]/20 pt-5">
-                      <h3 className="mb-3 text-xs font-bold text-[#eeeeee]/85">Podcast playback</h3>
-                      <label className="block">
-                        <span className="mb-1.5 block text-[11px] text-[#eeeeee]/75">Audio language</span>
-                        <select value={audioTrack} onChange={(event) => { setAudioTrack(event.target.value); setQualityNotice(`Audio changed to ${event.target.value}.`); }} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
-                          <option>English</option><option>Português</option><option>Español</option><option>Français</option>
-                        </select>
-                      </label>
-                      <div className="mt-3">
-                        <span className="mb-1.5 block text-[11px] text-[#eeeeee]/75">Playback speed</span>
-                        <div className="grid grid-cols-5 gap-1">
-                          {['0.75×', '1×', '1.25×', '1.5×', '2×'].map((speed) => <button key={speed} onClick={() => { setPlaybackSpeed(speed); setQualityNotice(`Playback speed changed to ${speed}.`); if (audioRef.current) audioRef.current.playbackRate = Number(speed.replace('×', '')); }} aria-pressed={playbackSpeed === speed} className={`h-10 border text-xs font-bold ${playbackSpeed === speed ? 'border-[#eeeeee] bg-[#003339] text-[#eeeeee]' : 'border-[#eeeeee]/20'}`}>{speed}</button>)}
-                        </div>
-                      </div>
-                    </section>
-                  )}
                 </div>
               </aside>
             )}
 
-            {accessibilityOpen && playbackMode === 'video' && (
+            {accessibilityOpen && (
               <aside role="dialog" aria-label="Language and accessibility" className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-20">
                 <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#eeeeee]/20 bg-[#202020] px-4 py-3"><h2 className="font-black">Language & accessibility</h2><button onClick={() => setAccessibilityOpen(false)} className="grid size-8 place-items-center bg-[#003339]" aria-label="Close language and accessibility"><Icon name="close" size={17} /></button></div>
                 <div className="space-y-5 p-4">
@@ -998,7 +920,7 @@ export default function App() {
                   return (
                     <button key={episode} onClick={() => openPlayer(episodePicker, episode)} aria-current={active ? 'true' : undefined} className={`episode-card relative w-[70vw] max-w-[240px] shrink-0 snap-start rounded-2xl border p-2.5 text-left hover:z-10 sm:w-[240px] ${active ? 'border-[#cdf100] bg-[#003339] shadow-[0_0_0_1px_rgba(205,241,0,.2)]' : 'border-[#eeeeee]/20 bg-[#202020] hover:border-[#eeeeee]/55'}`}>
                       <span className="episode-thumbnail relative block aspect-video w-full overflow-hidden rounded-xl"><span className="absolute bottom-3 left-3 rounded-full bg-[#202020]/75 px-2.5 py-1 text-[10px] font-bold text-[#eeeeee]">{active ? 'Now playing' : `Episode ${episode}`}</span></span>
-                      <span className="mt-3 block px-1 text-[11px] font-medium text-[#eeeeee]/75">{episodePicker.modality === 'video' ? 42 + episode : 24 + episode} min</span>
+                      <span className="mt-3 block px-1 text-[11px] font-medium text-[#eeeeee]/75">{42 + episode} min</span>
                       <span className="mb-1 mt-1 block truncate px-1 text-sm font-bold text-[#eeeeee]">Name of episode {episode}</span>
                     </button>
                   );

@@ -1,0 +1,41 @@
+import { expect, test } from '@playwright/test';
+
+test('Floppy only lists videos on the web and ignores old saved podcasts', async ({ page, request }) => {
+  const response = await request.get('/api/catalog?include=library');
+  expect(response.ok()).toBe(true);
+  const titles = await response.json();
+  expect(titles).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'demo-video' })]));
+  expect(titles.every(title => title.kind === 'video')).toBe(true);
+  expect((await request.get('/media/audio/best')).status()).toBe(404);
+
+  await page.addInitScript(() => {
+    localStorage.setItem('saved-library', JSON.stringify(['aud-01', 'vid-03']));
+  });
+  await page.route('**/api/catalog?include=library', route => route.fulfill({
+    json: [...titles, { id: 'local-audio-0123456789abcdef01234567', title: 'Imported Podcast', kind: 'audio', demo: false }],
+  }));
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Podcasts' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Preserve This Podcast|plain\.txt podcast|Sound Check|Imported Podcast/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'My Library', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'View Caminandes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Preserve This Podcast/ })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Open navigation menu' }).click();
+  const mobile = page.getByRole('navigation', { name: 'Mobile navigation' });
+  await expect(mobile.getByRole('button', { name: 'Movies' })).toBeVisible();
+  await expect(mobile.getByRole('button', { name: 'Podcasts' })).toHaveCount(0);
+});
+
+test('the account button matches the search field and opens account settings', async ({ page }) => {
+  await page.goto('/');
+  const account = page.getByRole('button', { name: 'Account settings' });
+  const searchFrame = page.getByPlaceholder('Search titles').locator('..');
+  for (const property of ['background-color', 'background-image', 'border-color', 'border-radius', 'height']) {
+    const searchStyle = await searchFrame.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
+    await expect(account).toHaveCSS(property, searchStyle);
+  }
+  await account.click();
+  await expect(page.getByRole('heading', { name: 'Account settings' })).toBeVisible();
+});
