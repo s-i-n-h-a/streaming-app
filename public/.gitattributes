@@ -1,2 +1,7 @@
 # AgentPlat packages this default favicon directly from source without LFS hydration.
 favicon.png -filter -diff -merge -text
+
+# These small catalogue images are needed directly by the frontend build.
+artwork/*.jpg -filter -diff -merge -text
+artwork/*.png -filter -diff -merge -text
+artwork/*.webp -filter -diff -merge -text

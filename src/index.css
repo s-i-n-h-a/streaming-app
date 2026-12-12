@@ -116,6 +116,9 @@
 .app-shell header { background:rgba(9,20,21,.72); backdrop-filter:blur(24px) saturate(1.25); -webkit-backdrop-filter:blur(24px) saturate(1.25); }
 .app-shell .poster-slot { background:linear-gradient(145deg,#003339 0%,#003339 48%,#202020 100%); border:1px solid rgba(236,255,182,.12); box-shadow:inset 0 1px rgba(238,238,238,.08),0 18px 32px rgba(0,0,0,.28); }
 .app-shell .poster-slot img { display:block; }
+.captions-small::cue { font-size: 85%; }
+.captions-medium::cue { font-size: 100%; }
+.captions-large::cue { font-size: 140%; }
 .app-shell main .glass-panel:hover { border-color:rgba(205,241,0,.24); }
 .app-shell main button:hover { filter:brightness(1.08); }
 @media (prefers-reduced-transparency:reduce) { .app-shell .glass-panel,.app-shell header { backdrop-filter:none; background:#003339; } }

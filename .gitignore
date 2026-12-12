@@ -23,6 +23,9 @@ logs/
 # Locally generated teaching samples
 media/*.mp4
 media/*.m4a
+/media/library/
+/media/processed/
+/media/imagens/
 .venv/
 __pycache__/
 .deps/

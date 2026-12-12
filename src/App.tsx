@@ -9,10 +9,17 @@ import type { Plan } from './MembershipPage';
 import AddToCollection from './AddToCollection';
 import Discussion from './Discussion';
 import Collections from './Collections';
-import { useEffect, useRef, useState } from 'react';
+import CompressionStats from './CompressionStats';
+import Artwork from './Artwork';
+import type { Cover } from './Artwork';
+import { useNoiseCaptionPrompt } from './useNoiseCaptionPrompt';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMediaPlayback } from './mediaPlayback';
+import type { CatalogEntry, ResumePosition } from './mediaPlayback';
 
 type Modality = 'video' | 'audio';
 type Quality = 'best' | 'save-data';
+type VideoQuality = 'auto' | '720p' | '480p' | '360p';
 type Section = 'Home' | 'Movies' | 'Series' | 'Podcasts' | 'My Library' | 'Explore collections';
 type AccountTab = 'Overview' | 'Membership' | 'Devices' | 'Privacy';
 type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'download' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume';
@@ -40,53 +47,54 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{iconPaths[name]}</svg>;
 }
 
-const posterImages: Record<string, string> = {}; // Add licensed movie and podcast artwork by title ID.
+const catalogueArtwork: Record<string, Cover> = {
+  'vid-01': '/artwork/big-buck-bunny.jpg',
+  'vid-02': '/artwork/sintel.jpg',
+  'vid-03': { sheet: '/artwork/caminandes.webp', columns: 4, rows: 4, width: 320, height: 178, frame: 2 },
+  'vid-04': { sheet: '/artwork/coffee-run.webp', columns: 5, rows: 4, width: 320, height: 134, frame: 7 },
+  'vid-05': { sheet: '/artwork/tears-of-steel.webp', columns: 110, rows: 1, width: 144, height: 81, frame: 37 },
+  'vid-06': { sheet: '/artwork/daily-dweebs.webp', columns: 3, rows: 2, width: 320, height: 180, frame: 4 },
+  'vid-07': { sheet: '/artwork/spring.webp', columns: 7, rows: 7, width: 320, height: 132, frame: 5 },
+  'video-pattern': '/artwork/color-and-motion.jpg',
+  'aud-01': '/artwork/preserve-this-podcast.jpg',
+  'aud-02': '/artwork/plain-txt-podcast.png',
+};
 
-const content = [
-  { id: 'vid-01', modality: 'video' as const, category: 'Film', title: 'Name of the Movie', length: 'Length', year: 'Year', genre: 'Drama', description: 'A short description of the movie goes here.', shade: 'from-zinc-200 to-zinc-950', progress: 38 },
-  { id: 'vid-02', modality: 'video' as const, category: 'Film', title: 'Name of the Movie', length: 'Length', year: 'Year', genre: 'Thriller', description: 'A short description of the movie goes here.', shade: 'from-zinc-400 to-black', progress: 67 },
-  { id: 'vid-05', modality: 'video' as const, category: 'Film', title: 'Name of the Movie', length: 'Length', year: 'Year', genre: 'Documentary', description: 'A short description of the movie goes here.', shade: 'from-zinc-300 to-zinc-800', progress: 14 },
-  { id: 'vid-07', modality: 'video' as const, category: 'Film', title: 'Name of the Movie', length: 'Length', year: 'Year', genre: 'Comedy', description: 'A short description of the movie goes here.', shade: 'from-zinc-200 to-zinc-800', progress: 29 },
-  { id: 'vid-03', modality: 'video' as const, category: 'Series', title: 'Name of the Series', length: 'Length', episodes: 8, year: 'Year', genre: 'Drama', description: 'A short description of the series goes here.', shade: 'from-zinc-100 to-zinc-700', progress: 22 },
-  { id: 'vid-04', modality: 'video' as const, category: 'Series', title: 'Name of the Series', length: 'Length', episodes: 8, year: 'Year', genre: 'Sci-Fi', description: 'A short description of the series goes here.', shade: 'from-zinc-700 to-black', progress: 51 },
-  { id: 'vid-06', modality: 'video' as const, category: 'Series', title: 'Name of the Series', length: 'Length', episodes: 8, year: 'Year', genre: 'Crime', description: 'A short description of the series goes here.', shade: 'from-zinc-500 to-zinc-950', progress: 44 },
-  { id: 'aud-01', modality: 'audio' as const, category: 'Podcast', title: 'Name of the Podcast', length: 'Length', episodes: 8, year: 'Year', genre: 'Culture', description: 'A short description of the podcast goes here.', shade: 'from-zinc-200 to-zinc-800', progress: 45 },
-  { id: 'aud-02', modality: 'audio' as const, category: 'Podcast', title: 'Name of the Podcast', length: 'Length', episodes: 8, year: 'Year', genre: 'News', description: 'A short description of the podcast goes here.', shade: 'from-zinc-400 to-zinc-950', progress: 73 },
-  { id: 'aud-03', modality: 'audio' as const, category: 'Podcast', title: 'Name of the Podcast', length: 'Length', episodes: 8, year: 'Year', genre: 'Technology', description: 'A short description of the podcast goes here.', shade: 'from-zinc-300 to-zinc-900', progress: 18 },
+const publisherLinks: Record<string, string> = {
+  'vid-01': 'https://studio.blender.org/projects/big-buck-bunny/',
+  'vid-02': 'https://studio.blender.org/projects/sintel/',
+  'vid-03': 'https://studio.blender.org/projects/caminandes-2/',
+  'vid-04': 'https://studio.blender.org/projects/coffee-run/',
+  'vid-05': 'https://studio.blender.org/projects/tears-of-steel/',
+  'vid-06': 'https://studio.blender.org/projects/dailydweebs/',
+  'vid-07': 'https://studio.blender.org/projects/spring/',
+  'aud-01': 'https://preservethispodcast.org/',
+  'aud-02': 'https://github.com/publishing-bitbytebit/PlainTxtPodcast#readme',
+};
+
+const catalogueTitles = [
+  { id: 'vid-01', modality: 'video' as const, category: 'Film', title: 'Big Buck Bunny', length: 'Short film', year: '2008', genre: 'Animation', description: 'A gentle rabbit takes on three woodland troublemakers.', shade: 'from-zinc-200 to-zinc-950', progress: 38 },
+  { id: 'vid-02', modality: 'video' as const, category: 'Film', title: 'Sintel', length: 'Short film', year: '2010', genre: 'Fantasy', description: 'A young traveler searches for the dragon she once rescued.', shade: 'from-zinc-400 to-black', progress: 67 },
+  { id: 'vid-05', modality: 'video' as const, category: 'Film', title: 'Tears of Steel', length: 'Short film', year: '2012', genre: 'Sci-Fi', description: 'A team in a future Amsterdam sets out to stop an army of robots.', shade: 'from-zinc-300 to-zinc-800', progress: 14 },
+  { id: 'vid-07', modality: 'video' as const, category: 'Film', title: 'Spring', length: 'Short film', year: '2019', genre: 'Fantasy', description: 'A young shepherd and her dog encounter ancient spirits as winter comes to an end.', shade: 'from-zinc-200 to-zinc-800', progress: 29 },
+  { id: 'vid-03', modality: 'video' as const, category: 'Series', title: 'Caminandes', length: 'Animated series', year: '', genre: 'Animation', description: 'A llama named Koro finds that even simple errands can become adventures in Patagonia.', shade: 'from-zinc-100 to-zinc-700', progress: 22 },
+  { id: 'vid-04', modality: 'video' as const, category: 'Film', title: 'Coffee Run', length: 'Short film', year: '2020', genre: 'Animation', description: 'A young woman races through bittersweet memories of a past relationship.', shade: 'from-zinc-700 to-black', progress: 51 },
+  { id: 'vid-06', modality: 'video' as const, category: 'Film', title: 'The Daily Dweebs', length: 'Short film', year: '2017', genre: 'Comedy', description: 'A backyard filled with unruly animals turns an ordinary day into chaos.', shade: 'from-zinc-500 to-zinc-950', progress: 44 },
+  { id: 'video-pattern', modality: 'video' as const, category: 'Film', title: 'Color and Motion', length: '30 seconds', year: '', genre: 'Video', description: 'A geometric color pattern with a steady tone for comparing playback quality.', shade: 'from-zinc-300 to-zinc-900', progress: 0 },
+  { id: 'aud-01', modality: 'audio' as const, category: 'Podcast', title: 'Preserve This Podcast', length: '5-part series', year: '', genre: 'Culture', description: 'Archivists explore how podcasters can protect their recordings from digital decay.', shade: 'from-zinc-200 to-zinc-800', progress: 45 },
+  { id: 'aud-02', modality: 'audio' as const, category: 'Podcast', title: 'plain.txt podcast', length: '', year: '2019', genre: 'Technology', description: 'Conversations about accessibility, collaboration, and digital humanities.', shade: 'from-zinc-400 to-zinc-950', progress: 73 },
+  { id: 'aud-03', modality: 'audio' as const, category: 'Podcast', title: 'Sound Check', length: '30 seconds', year: '', genre: 'Technology', description: 'A steady tone for comparing audio quality settings.', shade: 'from-zinc-300 to-zinc-900', progress: 18 },
 ];
+type Title = Omit<(typeof catalogueTitles)[number], 'modality'> & {
+  modality: Modality;
+  episodes?: number;
+};
 
 const genresBySection: Partial<Record<Section, string[]>> = {
   Movies: ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Music', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller', 'War', 'Western'],
   Series: ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Kids', 'Mystery', 'Reality', 'Romance', 'Sci-Fi', 'Thriller'],
   Podcasts: ['Arts', 'Business', 'Comedy', 'Culture', 'Education', 'Fiction', 'Health & Fitness', 'History', 'Music', 'News', 'Science', 'Society', 'Sports', 'Technology', 'True Crime'],
 };
-
-const qualityDetails = {
-  best: { label: 'Best quality', description: 'Sharper picture and sound', bitrate: '5.2 Mbps', saving: '25%' },
-  'save-data': { label: 'Save data', description: 'Watch using less data', bitrate: '700 kbps', saving: '82%' },
-};
-
-const subtitleCopy: Record<string, string> = {
-  English: 'Subtitle text appears here.',
-  Português: 'O texto das legendas aparece aqui.',
-  Español: 'El texto de los subtítulos aparece aquí.',
-  Français: 'Le texte des sous-titres apparaît ici.',
-};
-
-// The Python client uses VLC for playback; the original wireframe remains the UI.
-function sendStreamCommand(command: string, payload: Record<string, string | boolean | number>) {
-  let body: Record<string, string | number>;
-  if (command === 'play') body = { action: 'play', kind: String(payload.modality), quality: String(payload.quality || 'best') };
-  else if (command === 'quality') body = { action: 'quality', quality: String(payload.quality) };
-  else if (command === 'seek') body = { action: 'seek', time: Number(payload.time) };
-  else if (command === 'volume') body = { action: 'volume', volume: payload.muted ? 0 : Number(payload.level) };
-  else if (command === 'speed') body = { action: 'speed', speed: Number(String(payload.speed).replace('×', '')) };
-  else if (['pause', 'resume', 'stop'].includes(command)) body = { action: command };
-  else return;
-  void fetch('/api/player', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(async response => { if (!response.ok) { const result = await response.json(); throw new Error(result.error || 'Player command failed'); } })
-    .catch(error => window.dispatchEvent(new CustomEvent('stream:error', { detail: error.message || 'Cannot reach the Python server.' })));
-}
 
 const formatTime = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
@@ -102,10 +110,10 @@ export default function App() {
   const [collectionOpen, setCollectionOpen] = useState(() => new URLSearchParams(window.location.search).has('collection'));
   const [query, setQuery] = useState('');
   const [genreFilter, setGenreFilter] = useState('All genres');
-  const [detail, setDetail] = useState<typeof content[number] | null>(null);
-  const [collectionPrompt, setCollectionPrompt] = useState<typeof content[number] | null>(null);
+  const [detail, setDetail] = useState<Title | null>(null);
+  const [collectionPrompt, setCollectionPrompt] = useState<Title | null>(null);
   const [selectedEpisode, setSelectedEpisode] = useState(1);
-  const [episodePicker, setEpisodePicker] = useState<typeof content[number] | null>(null);
+  const [episodePicker, setEpisodePicker] = useState<Title | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountTab, setAccountTab] = useState<AccountTab | null>('Overview');
   const [accountNotice, setAccountNotice] = useState('');
@@ -124,7 +132,8 @@ export default function App() {
       const saved = localStorage.getItem('saved-library');
       if (saved !== null) {
         const parsed: unknown = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed.filter((id): id is string => typeof id === 'string' && content.some(item => item.id === id));
+        if (Array.isArray(parsed)) return parsed.filter((id): id is string => typeof id === 'string' &&
+          (catalogueTitles.some(item => item.id === id) || /^local-(video|audio)-[0-9a-f]{24}$/.test(id)));
       }
     } catch { /* Continue with the prototype's initial saved titles. */ }
     return ['vid-03', 'aud-01'];
@@ -205,7 +214,7 @@ export default function App() {
     image.onerror = () => { URL.revokeObjectURL(url); setPictureError('Could not open this picture. Please try another.'); };
     image.src = url;
   }
-  const [selected, setSelected] = useState(content[0]);
+  const [selected, setSelected] = useState<Title>(catalogueTitles[0]);
   const [playerOpen, setPlayerOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -213,30 +222,41 @@ export default function App() {
   const [position, setPosition] = useState(0);
   const [mediaTime, setMediaTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState(0);
-  const [mediaSizes, setMediaSizes] = useState<Record<string, number | null>>({});
+  const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
-  const [automatic, setAutomatic] = useState(true);
-  const [quality, setQuality] = useState<Quality>('best');
-  const [resolution, setResolution] = useState('Auto');
+  const [videoQuality, setVideoQuality] = useState<VideoQuality>('auto');
+  const [activeVideoHeight, setActiveVideoHeight] = useState(0);
+  const [audioQuality, setAudioQuality] = useState<Quality>('best');
   const [audioTrack, setAudioTrack] = useState('English');
-  const [subtitleLanguage, setSubtitleLanguage] = useState('English');
   const [captionSize, setCaptionSize] = useState('Medium');
   const [playbackSpeed, setPlaybackSpeed] = useState('1×');
   const [playbackMode, setPlaybackMode] = useState<Modality>('video');
   const [qualityNotice, setQualityNotice] = useState('');
   const [captions, setCaptions] = useState(false);
-  const [autoCaptions, setAutoCaptions] = useState(true);
-  const [ambientLevel, setAmbientLevel] = useState(12);
-  const [monitoring, setMonitoring] = useState(false);
-  const streamRef = useRef<MediaStream | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const frameRef = useRef<number | null>(null);
+  const [autoCaptions, setAutoCaptions] = useState(false);
+  const [captionError, setCaptionError] = useState<string | null>(null);
+  const captionTrackRef = useRef<HTMLTrackElement | null>(null);
   const playerFullscreenRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeMedia = () => playbackMode === 'video' ? videoRef.current : audioRef.current;
-  const videoResumeRef = useRef<{ time: number; playing: boolean } | null>(null);
+  const resumeRef = useRef<ResumePosition | null>(null);
+  const content = useMemo<Title[]>(() => [
+    ...catalogueTitles,
+    ...(catalog ?? []).filter(entry => !entry.demo).map(entry => ({
+      id: entry.id, modality: entry.kind, title: entry.title,
+      category: entry.kind === 'video' ? 'Film' : 'Podcast',
+      genre: entry.kind === 'video' ? 'Video' : 'Audio',
+      length: '', year: '', description: 'From the media server.',
+      shade: 'from-zinc-300 to-zinc-900', progress: 0,
+    })),
+  ], [catalog]);
+  const posterImages = useMemo(() => {
+    const images = { ...catalogueArtwork };
+    for (const entry of catalog ?? []) if (entry.coverImage) images[entry.id] = entry.coverImage;
+    return images;
+  }, [catalog]);
 
   useEffect(() => {
     try { localStorage.setItem('prototype-family-profiles', JSON.stringify(profiles)); } catch { /* Storage may be unavailable. */ }
@@ -287,60 +307,45 @@ export default function App() {
     const matchesGenre = genreFilter === 'All genres' || item.genre === genreFilter;
     return matchesSection && matchesGenre && item.title.toLowerCase().includes(query.toLowerCase());
   });
-  const contextCaptions = playbackMode === 'video' && autoCaptions && ambientLevel > 55;
-  const captionsVisible = playbackMode === 'video' && (captions || contextCaptions);
-  const selectedQuality = playbackMode === 'audio' || automatic ? quality : resolution === '360p' ? 'save-data' : 'best';
-  const selectedBytes = mediaSizes[`${playbackMode}-${selectedQuality}`];
-  const estimatedMegabytes = selectedBytes == null ? 0 : selectedBytes / 1000000;
-
+  const serverTitles = available.filter(item => item.id.startsWith('local-'));
+  const sampleTitles = available.filter(item => !item.id.startsWith('local-'));
+  const isLocalTitle = selected.id.startsWith('local-');
+  const mediaEntry = catalog?.find(entry => isLocalTitle ? entry.id === selected.id :
+    entry.demo && entry.kind === playbackMode);
+  const captionSource = playbackMode === 'video'
+    ? selected.id === 'video-pattern' ? '/captions/color-and-motion.vtt' : mediaEntry?.captions
+    : undefined;
+  const hasCaptions = Boolean(captionSource && captionError !== captionSource);
+  const captionsVisible = captions && hasCaptions;
+  const noise = useNoiseCaptionPrompt(playerOpen && hasCaptions ? selected.id : null, autoCaptions, playing && !captionsVisible);
 
   useEffect(() => {
-    fetch('/api/catalog').then(response => response.json()).then(entries => {
-      const sizes: Record<string, number | null> = {};
-      for (const entry of entries) for (const [quality, version] of Object.entries(entry.versions as Record<string, { bytes: number | null }>)) sizes[`${entry.kind}-${quality}`] = version.bytes;
-      setMediaSizes(sizes);
-    }).catch(() => {});
-    const report = (event: Event) => setQualityNotice((event as CustomEvent<string>).detail);
-    window.addEventListener('stream:error', report);
-    return () => window.removeEventListener('stream:error', report);
-  }, []);
+    const track = captionTrackRef.current?.track;
+    if (track) track.mode = captionsVisible ? 'showing' : 'disabled';
+  }, [captionsVisible, captionSource]);
 
-  const stopNoiseDetection = () => {
-    if (frameRef.current) cancelAnimationFrame(frameRef.current);
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    void audioContextRef.current?.close();
-    streamRef.current = null;
-    audioContextRef.current = null;
-    setMonitoring(false);
-    setAmbientLevel(12);
-  };
+  const adaptive = playbackMode === 'video' && videoQuality === 'auto' ? mediaEntry?.adaptive : null;
+  const profile = playbackMode === 'audio' ? audioQuality : videoQuality === 'auto' ? '720p' : videoQuality;
+  const rendition = mediaEntry?.renditions?.[profile];
+  const legacyQuality = profile === '360p' || profile === 'save-data' ? 'save-data' : 'best';
+  const playlist = adaptive ?? rendition?.playlist ?? null;
+  const file = rendition?.file ?? `/media/${playbackMode}/${legacyQuality}`;
+  const activeProfile = adaptive && activeVideoHeight ? `${activeVideoHeight}p` : profile;
+  const selectedBytes = mediaEntry?.renditions?.[activeProfile]?.bytes ?? mediaEntry?.versions?.[legacyQuality]?.bytes;
+  const ready = playerOpen && catalog !== null;
+  useMediaPlayback(playbackMode === 'video' ? videoRef : audioRef, ready ? playlist : null,
+    ready ? file : null, resumeRef, setQualityNotice, setPlaying);
 
-  const startNoiseDetection = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const context = new AudioContext();
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 256;
-      context.createMediaStreamSource(stream).connect(analyser);
-      const samples = new Uint8Array(analyser.frequencyBinCount);
-      streamRef.current = stream;
-      audioContextRef.current = context;
-      setMonitoring(true);
-      const measure = () => {
-        analyser.getByteFrequencyData(samples);
-        setAmbientLevel(Math.min(100, Math.round(samples.reduce((sum, value) => sum + value, 0) / samples.length * 1.45)));
-        frameRef.current = requestAnimationFrame(measure);
-      };
-      measure();
-    } catch {
-      setMonitoring(false);
-    }
-  };
-
-  useEffect(() => () => {
-    if (frameRef.current) cancelAnimationFrame(frameRef.current);
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    void audioContextRef.current?.close();
+  useEffect(() => {
+    const request = new AbortController();
+    fetch('/api/catalog?include=library', { signal: request.signal })
+      .then(response => {
+        if (!response.ok) throw new Error('Could not load catalog');
+        return response.json();
+      })
+      .then(entries => setCatalog(entries))
+      .catch(() => { if (!request.signal.aborted) setCatalog(current => current ?? []); });
+    return () => request.abort();
   }, []);
 
   const recordViewing = () => {
@@ -349,22 +354,29 @@ export default function App() {
     setActivity(current => addActivity(current, entry));
   };
 
-  const openPlayer = (item: typeof content[number], episode = selectedEpisode) => {
+  const openPlayer = (item: Title, episode = selectedEpisode) => {
+    const sameSource = item.id === selected.id ||
+      (!item.id.startsWith('local-') && !isLocalTitle && item.modality === playbackMode);
+    const previous = activeMedia();
     setSelected(item);
     if (item.episodes) setSelectedEpisode(episode);
     setEpisodePicker(null);
     setPlaybackMode(item.modality);
     setPlayerOpen(true);
-    setPlaying(true);
+    setPlaying(Boolean(playerOpen && sameSource && previous && !previous.paused));
     setSettingsOpen(false);
     setAccessibilityOpen(false);
     setPosition(0);
     setMediaTime(0);
-    setMediaDuration(0);
-    videoResumeRef.current = null;
-    setQualityNotice('Demo: placeholder titles share one video or audio sample.');
-    const previous = activeMedia();
-    if (playerOpen && previous && item.modality === playbackMode) {
+    if (!playerOpen || !sameSource) {
+      setMediaDuration(0);
+      setActiveVideoHeight(0);
+    }
+    resumeRef.current = null;
+    setQualityNotice('');
+    setCaptions(false);
+    setCaptionError(null);
+    if (playerOpen && previous && sameSource) {
       previous.currentTime = 0;
       void previous.play().catch(() => setQualityNotice('Press play to start playback.'));
     }
@@ -380,35 +392,56 @@ export default function App() {
     setPlaying(false);
     setSettingsOpen(false);
     setAccessibilityOpen(false);
-    stopNoiseDetection();
     activeMedia()?.pause();
   };
 
-  const prepareQualityChange = (next: Quality) => {
+  const rememberPosition = () => {
     const media = activeMedia();
-    if (next !== selectedQuality && media) {
-      videoResumeRef.current = { time: media.currentTime, playing: !media.paused };
+    if (media && media.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      resumeRef.current = { time: media.currentTime, playing: !media.paused };
     }
   };
 
-  const changeAutomatic = (value: boolean) => {
-    setAutomatic(value);
-    const next = value ? quality : resolution === '360p' ? 'save-data' : 'best';
-    prepareQualityChange(next);
-    setResolution(value ? 'Auto' : resolution === 'Auto' ? (quality === 'best' ? '720p' : '360p') : resolution);
-    setQualityNotice(value ? 'Choose a quality preset. Automatic adaptation is not implemented.' : 'Choose between the two available compressed resolutions.');
+  const changeVideoQuality = (value: VideoQuality) => {
+    if (value === videoQuality) return;
+    rememberPosition();
+    setVideoQuality(value);
+    setActiveVideoHeight(0);
+    setQualityNotice('');
   };
 
-  const changeQuality = (value: Quality) => {
-    prepareQualityChange(value);
-    setQuality(value);
-    setQualityNotice(value === 'save-data' ? 'Data saver is on. This title will use less data.' : 'Best quality is on. Playback may use more data when your connection allows.');
+  const changeAudioQuality = (value: Quality) => {
+    if (value === audioQuality) return;
+    rememberPosition();
+    setAudioQuality(value);
+    setQualityNotice('');
   };
 
-  const changeResolution = (value: string) => {
-    prepareQualityChange(value === '360p' ? 'save-data' : 'best');
-    setResolution(value);
-    setQualityNotice(`Video quality changed to ${value}.`);
+  const loadMediaMetadata = (media: HTMLMediaElement) => {
+    media.volume = volume / 100;
+    media.muted = muted;
+    if (playbackMode === 'audio') media.playbackRate = Number(playbackSpeed.replace('×', ''));
+    updateMediaDuration(media);
+    const previous = resumeRef.current;
+    resumeRef.current = null;
+    if (previous) media.currentTime = Math.min(previous.time, media.duration || previous.time);
+    if (previous?.playing === false) {
+      media.pause();
+      return;
+    }
+    void media.play().catch(() => {
+      setPlaying(false);
+      setQualityNotice('Press play to start playback.');
+    });
+  };
+
+  const updateMediaTime = (media: HTMLMediaElement) => {
+    setMediaTime(media.currentTime * 1000);
+    setPosition(media.duration ? media.currentTime / media.duration * 100 : 0);
+  };
+
+  const updateMediaDuration = (media: HTMLMediaElement) => {
+    setMediaDuration(Number.isFinite(media.duration) ? media.duration * 1000 : 0);
   };
 
   const playNextEpisode = () => {
@@ -422,7 +455,7 @@ export default function App() {
     if (media) { media.currentTime = 0; void media.play().catch(() => setQualityNotice('Press play to start playback.')); }
   };
 
-  const requestPlayback = (item: typeof content[number]) => {
+  const requestPlayback = (item: Title) => {
     if (item.episodes) {
       setEpisodePicker(item);
     } else {
@@ -461,9 +494,9 @@ export default function App() {
   };
 
   const toggleCaptions = () => {
-    const next = !captions;
-    setCaptions(next);
-    sendStreamCommand('captions', { contentId: selected.id, enabled: next, language: subtitleLanguage });
+    if (!hasCaptions) return;
+    noise.dismiss();
+    setCaptions(!captions);
   };
 
   const toggleLibrary = (id: string) => {
@@ -489,24 +522,24 @@ export default function App() {
     setDownloads((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   };
 
-  const openDetails = (item: typeof content[number]) => {
+  const openDetails = (item: Title) => {
     setDetail(item);
     setSelectedEpisode(1);
   };
 
-  const renderCard = (item: typeof content[number], showProgress = false, horizontal = false) => (
+  const renderCard = (item: Title, showProgress = false, horizontal = false) => (
     <article key={item.id} className={`group w-[calc((100vw-60px)/2)] max-w-[190px] shrink-0 ${horizontal ? 'snap-start' : ''}`}>
-      <div className="poster-slot relative aspect-[2/3] overflow-hidden rounded-xl">
+      <div className="poster-slot relative aspect-square overflow-hidden rounded-xl">
         <button onClick={() => openDetails(item)} className="absolute inset-0 w-full overflow-hidden rounded-none text-left" aria-label={`View ${item.title}`}>
-          {posterImages[item.id] && <img src={posterImages[item.id]} alt="" className="absolute inset-0 size-full object-cover transition-transform duration-500 group-hover:scale-105" />}
+          {posterImages[item.id] ? <Artwork cover={posterImages[item.id]} className="absolute inset-0 size-full transition-transform duration-500 group-hover:scale-105" /> : <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-[#eeeeee]/50"><Icon name={item.modality === 'audio' ? 'volume' : 'play'} size={42} /></span>}
         </button>
         {showProgress && <div className="absolute inset-x-0 bottom-0 h-1 bg-[#202020]/20"><div className="h-full bg-[#cdf100]" style={{ width: `${item.progress}%` }} /></div>}
       </div>
-      <button onClick={() => openDetails(item)} className="mt-3 block text-left"><h3 className="font-bold tracking-tight">{item.title}</h3><p className="mt-1 text-xs text-[#eeeeee]/75">{item.year} · {item.genre} · {item.length}</p></button>
+      <button onClick={() => openDetails(item)} className="mt-3 block w-full text-left"><h3 className="truncate font-bold tracking-tight">{item.title}</h3><p className="mt-1 truncate text-xs text-[#eeeeee]/75">{[item.year, item.genre, item.length].filter(Boolean).join(' · ')}</p></button>
     </article>
   );
 
-  const renderShelf = (title: string, items: typeof content, showProgress = false, horizontal = false) => (
+  const renderShelf = (title: string, items: Title[], showProgress = false, horizontal = false) => (
     <section className="mb-14">
       <div className="mb-5 flex items-center justify-between">
         <h2 className="text-2xl font-black tracking-[-0.04em]">{title}</h2>
@@ -539,7 +572,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [playerOpen, playing, muted, captions, subtitleLanguage, playbackMode, selected, selectedEpisode]);
+  }, [playerOpen, playing, muted, captions, hasCaptions, playbackMode, selected, selectedEpisode]);
 
   return (
     <div className="app-shell min-h-screen bg-[#202020] text-[#eeeeee]">
@@ -560,7 +593,7 @@ export default function App() {
             className="flex shrink-0 items-center gap-2 text-xl font-black tracking-[-0.05em]"
             aria-label="Go to home"
           >
-            <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-[#003339] text-xl leading-none text-[#cdf100]">✳</span> Name
+            <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-[#003339] text-xl leading-none text-[#cdf100]">✳</span> Stream Library
           </a>
           <nav className="hidden h-full items-center gap-2 lg:flex" aria-label="Primary navigation">
             {(['Home', 'Movies', 'Series', 'Podcasts', 'My Library'] as Section[]).map((item) => (
@@ -661,20 +694,26 @@ export default function App() {
           <section className="mx-auto max-w-[1320px] px-5 py-5 sm:px-8 lg:py-7">
             <button onClick={() => setDetail(null)} className="mb-6 flex items-center gap-2 px-3 py-2 text-sm font-bold hover:bg-[#003339]"><Chevron direction="back" /> Back to {section}</button>
             <div className={`relative min-h-[520px] overflow-hidden rounded-[1.75rem] bg-[#003339] shadow-2xl sm:min-h-[600px]`}>
-              {posterImages[detail.id] ? <img src={posterImages[detail.id]} alt="" className="absolute inset-0 size-full object-cover" /> : null}
+              {posterImages[detail.id] && <Artwork cover={posterImages[detail.id]} className="absolute inset-0 size-full" />}
               <div className="absolute inset-0 bg-gradient-to-r from-[#202020] via-[#202020]/75 to-transparent" />
               <div className="relative z-10 flex min-h-[520px] max-w-2xl flex-col justify-end p-6 text-[#eeeeee] sm:min-h-[600px] sm:p-12">
                 {detail.category !== 'Film' && <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#eeeeee]">{detail.category}</p>}
                 <h1 className="mt-4 text-3xl font-black tracking-[-0.04em] sm:text-5xl lg:text-6xl">{detail.title}</h1>
-                <p className="mt-4 text-sm font-semibold text-[#eeeeee]/85">{detail.year} · {detail.genre} · {detail.length}</p>
+                <p className="mt-4 text-sm font-semibold text-[#eeeeee]/85">{[detail.year, detail.genre, detail.length].filter(Boolean).join(' · ')}</p>
                 <p className="mt-6 max-w-lg text-base leading-7 text-[#eeeeee]/85">{detail.description}</p>
                 <div className="mt-8 flex flex-wrap gap-3">
-                  <button onClick={() => requestPlayback(detail)} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> {detail.modality === 'video' ? 'Watch' : 'Listen'}</button>
+                  {publisherLinks[detail.id] ? (
+                    <a href={publisherLinks[detail.id]} target="_blank" rel="noreferrer" className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> {detail.id === 'aud-02' ? 'Visit show' : detail.modality === 'video' ? 'Watch' : 'Listen'}</a>
+                  ) : (
+                    <button onClick={() => requestPlayback(detail)} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> {detail.modality === 'video' ? 'Watch' : 'Listen'}</button>
+                  )}
                   <button onClick={() => toggleLibrary(detail.id)} aria-label={library.includes(detail.id) ? 'Manage saved title and collections' : 'Save to library'} title={library.includes(detail.id) ? 'Manage collections' : undefined} className={`action-secondary flex h-11 items-center justify-center gap-2 self-center text-xs font-bold ${library.includes(detail.id) ? 'w-11 border-[#cdf100] text-[#cdf100]' : 'px-4'}`}><Icon name="bookmark" size={17} />{!library.includes(detail.id) && <span>Save to library</span>}</button>
-                  <button onClick={() => toggleDownload(detail.id)} aria-label={downloads.includes(detail.id) ? 'Remove download' : 'Download'} title={downloads.includes(detail.id) ? 'Remove download' : undefined} className={`action-secondary flex h-11 items-center justify-center gap-2 self-center text-xs font-bold ${downloads.includes(detail.id) ? 'w-11 border-[#cdf100] text-[#cdf100]' : 'px-4'}`}><Icon name={downloads.includes(detail.id) ? 'check' : 'download'} size={17} />{!downloads.includes(detail.id) && <span>Download</span>}</button>
+                  {!publisherLinks[detail.id] && <button onClick={() => toggleDownload(detail.id)} aria-label={downloads.includes(detail.id) ? 'Remove download' : 'Download'} title={downloads.includes(detail.id) ? 'Remove download' : undefined} className={`action-secondary flex h-11 items-center justify-center gap-2 self-center text-xs font-bold ${downloads.includes(detail.id) ? 'w-11 border-[#cdf100] text-[#cdf100]' : 'px-4'}`}><Icon name={downloads.includes(detail.id) ? 'check' : 'download'} size={17} />{!downloads.includes(detail.id) && <span>Download</span>}</button>}
                 </div>
               </div>
             </div>
+            {catalogueArtwork[detail.id] && <a className="mt-4 inline-block text-xs text-[#eeeeee]/80 underline" href="/artwork/credits.html" target="_blank" rel="noreferrer">Artwork credits</a>}
+            {detail.id.startsWith('local-') && <CompressionStats key={`stats-${detail.id}`} id={detail.id} />}
             <Discussion key={detail.id} titleId={detail.id} profilePicture={profilePictures[1]} />
           </section>
         ) : section === 'Explore collections' ? (
@@ -694,14 +733,15 @@ export default function App() {
             {section === 'Home' && !query && (
               <section>
                 <div className="hero-bloom relative overflow-hidden bg-[#003339] text-[#eeeeee] shadow-2xl">
-                  {posterImages[content[0].id] ? <img src={posterImages[content[0].id]} alt="" className="absolute inset-0 size-full object-cover opacity-65" /> : null}
+                  {posterImages[content[0].id] && <Artwork cover={posterImages[content[0].id]} className="absolute inset-0 size-full opacity-65" />}
                   <div className="hero-fade absolute inset-0" aria-hidden="true" />
                   <div className="relative z-10 mx-auto flex min-h-[680px] max-w-[1320px] items-end px-6 pt-24 sm:min-h-[740px] sm:px-12 lg:px-16">
                     <div className="max-w-2xl py-12 sm:py-16">
-                      <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#ecffb6]/50 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em]">Popular this week</p>
                       <h1 className="text-[clamp(2.6rem,6vw,5.75rem)] font-black uppercase leading-[0.96] tracking-[-0.04em]">{content[0].title}</h1>
                       <p className="mt-6 max-w-sm text-sm leading-6 text-[#eeeeee]/85 sm:text-base">{content[0].description}</p>
-                      <div className="mt-8 flex flex-wrap items-center gap-3"><button onClick={() => openPlayer(content[0])} className="flex items-center gap-3 bg-[#cdf100] px-6 py-3.5 text-sm font-bold text-[#202020] hover:bg-[#003339]"><Icon name="play" size={18} /> Play now</button><button onClick={() => openDetails(content[0])} className="border border-[#ecffb6]/60 px-5 py-3.5 text-sm font-bold text-[#eeeeee] hover:bg-[#eeeeee]/10 hover:text-[#eeeeee]">More info</button></div>
+                      <div className="mt-8 flex flex-wrap items-center gap-3">
+                        <button onClick={() => openDetails(content[0])} className="action-primary px-6 py-3.5 text-sm font-bold">More info</button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -727,9 +767,12 @@ export default function App() {
                 <>{renderShelf(`Search results for “${query}”`, available)}</>
               ) : available.length ? (
                 <>
-                  {renderShelf('Continue watching', available.filter((item) => item.progress > 20), true, section === 'Home')}
-                  {renderShelf('Most popular', [...available].reverse(), false, section === 'Home')}
-                  {renderShelf(section === 'Podcasts' ? 'More to listen to' : 'Recommended for you', available.slice(1).concat(available.slice(0, 1)), false, section === 'Home')}
+                  {serverTitles.length > 0 && renderShelf('Media server', serverTitles)}
+                  {sampleTitles.length > 0 && <>
+                    {renderShelf('Continue watching', sampleTitles.filter((item) => item.progress > 20), true, section === 'Home')}
+                    {renderShelf('Most popular', [...sampleTitles].reverse(), false, section === 'Home')}
+                    {renderShelf(section === 'Podcasts' ? 'More to listen to' : 'Recommended for you', sampleTitles.slice(1).concat(sampleTitles.slice(0, 1)), false, section === 'Home')}
+                  </>}
                 </>
               ) : (
                 <div className="border border-dashed border-[#eeeeee]/50 py-16 text-center"><p className="font-bold">No titles found</p></div>
@@ -756,43 +799,31 @@ export default function App() {
                 {playbackMode === 'video' && (
                   <video
                     ref={videoRef}
-                    className="absolute inset-0 h-full w-full bg-[#202020] object-contain"
-                    src={`/media/video/${selectedQuality}`}
+                    className={`absolute inset-0 h-full w-full bg-[#202020] object-contain captions-${captionSize.toLowerCase()}`}
                     playsInline
-                    onLoadedMetadata={(event) => {
-                      const video = event.currentTarget;
-                      video.volume = volume / 100;
-                      video.muted = muted;
-                      setMediaDuration(Number.isFinite(video.duration) ? video.duration * 1000 : 0);
-                      const previous = videoResumeRef.current;
-                      if (previous) {
-                        videoResumeRef.current = null;
-                        video.currentTime = Math.min(previous.time, video.duration || previous.time);
-                        if (previous.playing) void video.play().catch(() => setQualityNotice('Press play to resume video.'));
-                        else video.pause();
-                      } else {
-                        void video.play().catch(() => { setPlaying(false); setQualityNotice('Press play to start video.'); });
-                      }
-                    }}
-                    onTimeUpdate={(event) => {
-                      const video = event.currentTarget;
-                      setMediaTime(video.currentTime * 1000);
-                      setPosition(video.duration ? video.currentTime / video.duration * 100 : 0);
-                    }}
+                    onLoadedMetadata={(event) => loadMediaMetadata(event.currentTarget)}
+                    onResizeCapture={(event) => setActiveVideoHeight(event.currentTarget.videoHeight)}
+                    onDurationChange={(event) => updateMediaDuration(event.currentTarget)}
+                    onTimeUpdate={(event) => updateMediaTime(event.currentTarget)}
                     onPlay={() => { setPlaying(true); recordViewing(); }}
                     onPause={() => setPlaying(false)}
                     onEnded={() => setPlaying(false)}
-                    onError={() => setQualityNotice('Video could not be loaded. Check that the Python server is running and the sample files exist.')}
+                  >
+                    {captionSource && <track key={captionSource} ref={captionTrackRef} kind="captions" label="English" srcLang="en" src={captionSource}
+                      onError={() => { setCaptionError(captionSource); noise.dismiss(); setQualityNotice('Subtitles could not be loaded.'); }} />}
+                  </video>
+                )}
+                {playbackMode === 'audio' && (
+                  <audio
+                    ref={audioRef}
+                    onLoadedMetadata={(event) => loadMediaMetadata(event.currentTarget)}
+                    onDurationChange={(event) => updateMediaDuration(event.currentTarget)}
+                    onTimeUpdate={(event) => updateMediaTime(event.currentTarget)}
+                    onPlay={() => { setPlaying(true); recordViewing(); }}
+                    onPause={() => setPlaying(false)}
+                    onEnded={() => setPlaying(false)}
                   />
                 )}
-                {playbackMode === 'audio' && <audio ref={audioRef} src={`/media/audio/${selectedQuality}`} onLoadedMetadata={(event) => {
-                  const media = event.currentTarget;
-                  media.volume = volume / 100; media.muted = muted; media.playbackRate = Number(playbackSpeed.replace('×', ''));
-                  setMediaDuration(Number.isFinite(media.duration) ? media.duration * 1000 : 0);
-                  const previous = videoResumeRef.current;
-                  if (previous) { videoResumeRef.current = null; media.currentTime = Math.min(previous.time, media.duration || previous.time); if (previous.playing) void media.play().catch(() => setQualityNotice('Press play to resume audio.')); else media.pause(); }
-                  else void media.play().catch(() => { setPlaying(false); setQualityNotice('Press play to start audio.'); });
-                }} onTimeUpdate={(event) => { const media = event.currentTarget; setMediaTime(media.currentTime * 1000); setPosition(media.duration ? media.currentTime / media.duration * 100 : 0); }} onPlay={() => { setPlaying(true); recordViewing(); }} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onError={() => setQualityNotice('Audio could not be loaded. Check the media server.')} />}
                 {playbackMode === 'audio' && (
                   <div className="relative z-10 flex w-full max-w-2xl flex-col items-center px-8">
                     <div className="audio-art grid aspect-square w-[min(42vw,16rem)] place-items-center rounded-3xl border"><Icon name="volume" size={68} /></div>
@@ -802,10 +833,15 @@ export default function App() {
                   </div>
                 )}
 
-                {!playing && <button onClick={togglePlayback} aria-label="Play" className="absolute inset-0 m-auto grid size-20 place-items-center rounded-full bg-[#cdf100] text-[#202020]"><Icon name="play" size={30} /></button>}
+                {!playing && <button onClick={togglePlayback} aria-label="Play" className="absolute inset-0 z-20 m-auto grid size-20 place-items-center rounded-full bg-[#cdf100] text-[#202020]"><Icon name="play" size={30} /></button>}
                 {qualityNotice && <button onClick={() => setQualityNotice('')} role="status" aria-live="polite" className="absolute left-1/2 top-16 z-20 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 border border-[#eeeeee]/30 bg-[#202020]/85 px-4 py-3 text-left text-xs font-semibold leading-5 shadow-xl">{qualityNotice}<span className="ml-3 text-[#eeeeee]/65">Dismiss</span></button>}
-                {captionsVisible && <div aria-live="polite" className={`absolute bottom-32 left-1/2 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 bg-[#202020]/90 px-5 py-2 text-center font-semibold sm:bottom-20 ${captionSize === 'Small' ? 'text-xs' : captionSize === 'Large' ? 'text-lg' : 'text-sm'}`}>Demo subtitle: {subtitleCopy[subtitleLanguage]}</div>}
-                {contextCaptions && <span className="absolute left-5 top-5 bg-[#003339] px-3 py-2 text-[10px] font-black uppercase text-[#eeeeee]">Subtitles enabled automatically</span>}
+                {noise.prompt && !captionsVisible && <section aria-label="Subtitle suggestion" className="absolute left-1/2 top-20 z-30 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl border border-[#eeeeee]/30 bg-[#202020] p-4 shadow-xl">
+                  <p role="status" className="text-sm font-bold">There’s a lot of background noise. Turn on subtitles?</p>
+                  <div className="mt-3 flex flex-wrap gap-3">
+                    <button type="button" className="action-primary px-4 py-2 text-sm font-bold" onClick={() => { setCaptions(true); noise.dismiss(); }}>Turn on subtitles</button>
+                    <button type="button" className="rounded-full border border-[#eeeeee]/30 px-4 py-2 text-sm font-bold" onClick={noise.dismiss}>Not now</button>
+                  </div>
+                </section>}
 
                 <div className="player-controls absolute inset-x-0 bottom-0 px-3 pb-3 pt-10 sm:px-8 sm:pb-5 sm:pt-20">
                   <input type="range" min="0" max="100" step="0.1" value={position} onChange={seekPlayback} aria-label="Playback position" className="mb-2 block h-6 w-full cursor-pointer accent-white sm:mb-3" />
@@ -832,40 +868,22 @@ export default function App() {
                 <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#eeeeee]/20 bg-[#202020] px-4 py-3"><div><h2 className="font-black">Playback settings</h2><p className="mt-0.5 text-[11px] text-[#eeeeee]/75">Changes apply right away</p></div><button onClick={() => setSettingsOpen(false)} className="grid size-8 place-items-center rounded-full bg-[#003339]" aria-label="Close settings"><Icon name="close" size={17} /></button></div>
                 <div className="space-y-5 p-4">
                   {playbackMode === 'video' && (
-                    <>
-                      <section>
-                        <h3 className="mb-2 text-xs font-bold text-[#eeeeee]/85">Video quality</h3>
-                        <div className="grid grid-cols-2 gap-2">
-                          <button onClick={() => changeAutomatic(true)} className={`h-10 border px-3 text-xs font-bold ${automatic ? 'border-[#eeeeee] bg-[#003339] text-[#eeeeee]' : 'border-[#eeeeee]/20'}`}>Preset</button>
-                          <button onClick={() => changeAutomatic(false)} className={`h-10 border px-3 text-xs font-bold ${!automatic ? 'border-[#eeeeee] bg-[#003339] text-[#eeeeee]' : 'border-[#eeeeee]/20'}`}>Choose myself</button>
-                        </div>
-                        <p className="mt-2 text-[11px] leading-4 text-[#eeeeee]/75">{automatic ? 'Choose a quality preset. Automatic adaptation is not implemented.' : 'Your chosen resolution stays fixed.'}</p>
-                        {automatic && (
-                          <label className="mt-3 block">
-                            <span className="mb-1.5 block text-[11px] text-[#eeeeee]/75">Mode</span>
-                            <select value={quality} onChange={(event) => changeQuality(event.target.value as Quality)} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
-                              <option value="best">Best quality</option>
-                              <option value="save-data">Data saver</option>
-                            </select>
-                          </label>
-                        )}
-                      </section>
-
-                      {!automatic && (
-                        <section>
-                          <h3 className="mb-2 text-xs font-bold text-[#eeeeee]/85">Resolution</h3>
-                          <div className="grid grid-cols-3 gap-2">
-                            {['720p', '360p'].map((option) => <button key={option} onClick={() => changeResolution(option)} className={`h-10 border px-2 text-xs font-bold ${resolution === option ? 'border-[#eeeeee] bg-[#003339] text-[#eeeeee]' : 'border-[#eeeeee]/20'}`}>{option}</button>)}
-                          </div>
-                        </section>
-                      )}
-                    </>
+                    <label className="block">
+                      <span className="mb-2 block text-xs font-bold text-[#eeeeee]/85">Video quality</span>
+                      <select value={videoQuality} onChange={(event) => changeVideoQuality(event.target.value as VideoQuality)} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                        <option value="auto" disabled={!mediaEntry?.adaptive}>Auto (adaptive)</option>
+                        <option value="720p">720p (Best quality)</option>
+                        <option value="480p" disabled={!mediaEntry?.renditions?.['480p']}>480p</option>
+                        <option value="360p">360p (Data saver)</option>
+                      </select>
+                      {adaptive && activeVideoHeight > 0 && <span className="mt-2 block text-[11px] text-[#eeeeee]/75">Playing at {activeVideoHeight}p</span>}
+                    </label>
                   )}
 
                   {playbackMode === 'audio' && (
                     <section>
                       <h3 className="mb-2 text-xs font-bold text-[#eeeeee]/85">Quality mode</h3>
-                      <select value={quality} onChange={(event) => changeQuality(event.target.value as Quality)} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                      <select aria-label="Audio quality" value={audioQuality} onChange={(event) => changeAudioQuality(event.target.value as Quality)} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
                         <option value="best">Best quality</option>
                         <option value="save-data">Data saver</option>
                       </select>
@@ -873,16 +891,13 @@ export default function App() {
                   )}
 
                   {playbackMode === 'video' && <section className="border-t border-[#eeeeee]/20 pt-4">
-                    <div className="flex items-center justify-between gap-4"><h3 className="text-xs font-bold">Subtitles</h3><Switch label="Subtitles" checked={captions} onChange={() => toggleCaptions()} dark /></div>
-                    <div className="mt-4 grid grid-cols-2 gap-3">
-                      <label className="min-w-0"><span className="mb-1.5 block text-[11px] text-[#eeeeee]/75">Language</span><select value={subtitleLanguage} onChange={(event) => { setSubtitleLanguage(event.target.value); setQualityNotice(`Subtitles changed to ${event.target.value}.`); }} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold"><option>English</option><option>Português</option><option>Español</option><option>Français</option></select></label>
-                      <label className="min-w-0"><span className="mb-1.5 block text-[11px] text-[#eeeeee]/75">Size</span><select value={captionSize} onChange={(event) => setCaptionSize(event.target.value)} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold"><option>Small</option><option>Medium</option><option>Large</option></select></label>
-                    </div>
+                    <div className="flex items-center justify-between gap-4"><h3 className="text-xs font-bold">Subtitles</h3><Switch label="Subtitles" checked={captionsVisible} onChange={toggleCaptions} disabled={!hasCaptions} dark /></div>
+                    {!hasCaptions && <p className="mt-2 text-xs text-[#eeeeee]/75">Subtitles are unavailable for this title.</p>}
                   </section>}
 
                   <div className="flex items-center justify-between border border-[#eeeeee]/20 bg-[#003339] p-3">
                     <p className="text-xs font-bold">Compressed file size</p>
-                    <span className="text-lg font-black text-[#eeeeee]">{selectedBytes == null ? 'Unavailable' : `${estimatedMegabytes.toFixed(2)} MB`}</span>
+                    <span className="text-lg font-black text-[#eeeeee]">{selectedBytes == null ? 'Unavailable' : `${(selectedBytes / 1000000).toFixed(2)} MB`}</span>
                   </div>
 
                   {selected.category === 'Podcast' && (
@@ -910,41 +925,20 @@ export default function App() {
               <aside role="dialog" aria-label="Language and accessibility" className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-20">
                 <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#eeeeee]/20 bg-[#202020] px-4 py-3"><h2 className="font-black">Language & accessibility</h2><button onClick={() => setAccessibilityOpen(false)} className="grid size-8 place-items-center bg-[#003339]" aria-label="Close language and accessibility"><Icon name="close" size={17} /></button></div>
                 <div className="space-y-5 p-4">
-                  <label className="block">
-                    <span className="mb-1.5 block text-[11px] text-[#eeeeee]/75">Audio language</span>
-                    <select value={audioTrack} onChange={(event) => { setAudioTrack(event.target.value); setQualityNotice(`Audio changed to ${event.target.value}.`); }} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
-                      <option>English</option><option>Português</option><option>Español</option><option>Français</option><option>English · Audio description</option>
-                    </select>
-                  </label>
                   <section>
-                    <h3 className="mb-2 text-xs font-bold text-[#eeeeee]/85">Subtitles</h3>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button onClick={() => { if (captions) toggleCaptions(); }} className={`h-10 border text-xs font-bold ${!captions ? 'border-[#eeeeee] bg-[#003339] text-[#eeeeee]' : 'border-[#eeeeee]/20'}`}>Off</button>
-                      <button onClick={() => { if (!captions) toggleCaptions(); }} className={`h-10 border text-xs font-bold ${captions ? 'border-[#eeeeee] bg-[#003339] text-[#eeeeee]' : 'border-[#eeeeee]/20'}`}>On</button>
-                    </div>
+                    <div className="flex items-center justify-between gap-4"><h3 className="text-sm font-bold">Subtitles</h3><Switch label="Subtitles" checked={captionsVisible} onChange={toggleCaptions} disabled={!hasCaptions} dark /></div>
+                    {hasCaptions ? <label className="mt-3 block text-xs font-semibold">Subtitle size
+                      <select value={captionSize} onChange={(event) => setCaptionSize(event.target.value)} className="mt-1 h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                        <option>Small</option><option>Medium</option><option>Large</option>
+                      </select>
+                    </label> : <p className="mt-2 text-xs text-[#eeeeee]/75">Subtitles are unavailable for this title.</p>}
                   </section>
-                  {captions && (
-                    <>
-                      <label className="block">
-                        <span className="mb-1.5 block text-[11px] text-[#eeeeee]/75">Subtitle language</span>
-                        <select value={subtitleLanguage} onChange={(event) => { setSubtitleLanguage(event.target.value); setQualityNotice(`Subtitles changed to ${event.target.value}.`); }} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
-                          <option>English</option><option>Português</option><option>Español</option><option>Français</option>
-                        </select>
-                      </label>
-                      <div>
-                        <span className="mb-1.5 block text-[11px] text-[#eeeeee]/75">Subtitle size</span>
-                        <div className="grid grid-cols-3 gap-2">
-                          {['Small', 'Medium', 'Large'].map((size) => <button key={size} onClick={() => setCaptionSize(size)} className={`h-10 border text-xs font-bold ${captionSize === size ? 'border-[#eeeeee] bg-[#003339] text-[#eeeeee]' : 'border-[#eeeeee]/20'}`}>{size}</button>)}
-                        </div>
-                      </div>
-                    </>
-                  )}
                   <section className="border-t border-[#eeeeee]/20 pt-5">
                     <div className="flex items-start justify-between gap-4">
-                      <div><h3 className="text-sm font-bold">Subtitles in noisy places</h3><p className="mt-1 text-[11px] leading-4 text-[#eeeeee]/75">Turn subtitles on when it’s hard to hear.</p></div>
-                      <Switch label="Subtitles in noisy places" checked={autoCaptions} onChange={setAutoCaptions} dark />
+                      <div><h3 className="text-sm font-bold">Noise-based subtitle suggestions</h3><p className="mt-1 text-xs text-[#eeeeee]/75">Use your microphone during playback to suggest subtitles when the room gets loud.</p></div>
+                      <Switch label="Noise-based subtitle suggestions" checked={autoCaptions} onChange={setAutoCaptions} disabled={!hasCaptions && !autoCaptions} dark />
                     </div>
-                    {autoCaptions && <button onClick={monitoring ? stopNoiseDetection : startNoiseDetection} className="mt-3 flex h-10 w-full items-center justify-center gap-2 border border-[#eeeeee]/30 text-xs font-bold"><Icon name="volume" size={15} /> {monitoring ? `Listening · ${ambientLevel}%` : 'Check background noise'}</button>}
+                    {noise.error && <p role="status" className="mt-3 text-xs">{noise.error}</p>}
                   </section>
                 </div>
               </aside>

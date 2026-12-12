@@ -3,7 +3,7 @@ import hashlib
 import re
 import uuid
 from flask import Blueprint, jsonify, request
-from collections_api import VALID_TITLES, db
+from collections_api import db, valid_title
 
 discussion_api = Blueprint('discussion', __name__)
 
@@ -45,7 +45,7 @@ def profile():
 
 @discussion_api.route('/api/titles/<title_id>/comments', methods=['GET', 'POST'])
 def comments(title_id):
-    if title_id not in VALID_TITLES:
+    if not valid_title(title_id):
         return jsonify(error='Title not found.'), 404
     identity = browser_identity()
     if request.method == 'GET':

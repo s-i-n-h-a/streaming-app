@@ -8,10 +8,15 @@ from threading import Lock
 from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, request
+from media_library import is_library_title
 
 collections_api = Blueprint('collections', __name__)
 _schema_lock = Lock()
-VALID_TITLES = {'vid-01', 'vid-02', 'vid-03', 'vid-04', 'vid-05', 'vid-06', 'vid-07', 'aud-01', 'aud-02', 'aud-03'}
+VALID_TITLES = {'vid-01', 'vid-02', 'vid-03', 'vid-04', 'vid-05', 'vid-06', 'vid-07', 'aud-01', 'aud-02', 'aud-03', 'video-pattern'}
+
+
+def valid_title(title_id):
+    return title_id in VALID_TITLES or is_library_title(title_id)
 
 
 @contextmanager
@@ -124,7 +129,8 @@ def create_collection():
 
 @collections_api.route('/api/collections/<collection_id>/items/<title_id>', methods=['PUT', 'DELETE'])
 def update_item(collection_id, title_id):
-    if title_id not in VALID_TITLES:
+    removing_local_title = request.method == 'DELETE' and re.fullmatch(r'local-(?:video|audio)-[0-9a-f]{24}', title_id)
+    if not removing_local_title and not valid_title(title_id):
         return jsonify(error='Title not found.'), 404
     with db() as conn:
         row = conn.execute('SELECT * FROM collections WHERE id = ?', (collection_id,)).fetchone()

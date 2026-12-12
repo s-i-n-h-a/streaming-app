@@ -1,45 +1,57 @@
 # Local multimedia streaming prototype
 
-This prototype uses the existing React/Figma interface and a Flask HTTP media server. The browser plays both video and audio on the viewer’s device. Flask serves byte ranges, and FFmpeg creates compressed files in advance. This is a local class demonstration, not a hosted service.
+The React interface plays video and audio from a local Flask media server. The FFmpeg workflow adapts the HLS transcoder in `tcm_project` to prepare the media before playback.
 
-## Run on this Mac
+## Setup
 
-The project currently contains the installed dependencies and generated sample media locally. In Finder, double-click `start-server.command` and leave its Terminal window open. Double-click `start-app.command`, leave that window open too, and open **http://127.0.0.1:8443**. Choose Play now to test video or choose Podcasts and select a title to test audio. The catalogue titles are placeholders: all video titles use the same video sample and all audio titles use the same audio sample. To stop, close the two Terminal windows.
+Install Python 3 and a Node.js release supported by Vite 8 (Node 20.19+ or 22.12+). From the repository root, run:
 
-Allow macOS to open the scripts if prompted. If either script reports missing dependencies, follow the setup steps below. These local installed dependencies, the temporary Node runtime and generated media are ignored by Git; they need to be recreated on another machine.
+```sh
+python3 -m pip install --target .deps -r backend/requirements.txt
+npm install
+PYTHONPATH=.deps python3 backend/prepare_media.py
+```
 
-## Set up on another Mac
+Preparation uses FFmpeg from `FFMPEG_PATH`, the system PATH, a local `.tools/ffmpeg` executable, or the `imageio-ffmpeg` package. It generates a 30-second test pattern and tone so the prototype can play immediately without a media download.
 
-1. Install Python and a current Node.js version compatible with Vite 8 (Node 20.19+ or 22.12+).
-2. In this directory, install Python dependencies and generate samples:
+## Run
 
-   ```sh
-   python3 -m pip install --target .deps -r backend/requirements.txt
-   PYTHONPATH=.deps python3 backend/prepare_media.py
-   npm install
-   ```
+For a single-server demo, build the frontend and start Flask:
 
-3. Run the two `.command` files, or run these in separate terminals:
+```sh
+npm run build
+PYTHONPATH=.deps python3 backend/web_server.py
+```
 
-   ```sh
-   PYTHONPATH=.deps python3 backend/web_server.py
-   ```
+Open **http://127.0.0.1:5001**. For frontend development, leave Flask running, use `npm run dev -- --host 127.0.0.1` in another terminal, and open **http://127.0.0.1:8443**. On macOS, `start-server.command` and `start-app.command` start those two processes.
 
-   ```sh
-   npm run dev -- --host 127.0.0.1
-   ```
+## Test playback and compression
 
-The `imageio-ffmpeg` package supplies FFmpeg if it is not installed system-wide. Its H.264 encoder and AAC encoder create synthetic test media, so no download or third-party media rights are needed. You can later change the input in `backend/prepare_media.py` to a clip or recording you have permission to use.
+- Open **Color and Motion** under **Movies** or **Sound Check** under **Podcasts** to compare in-app playback settings. Featured films and podcasts open their publisher pages. Their credited artwork is included locally.
+- The video uses H.264 and, when the source includes audio, AAC. In **Playback settings**, choose **Auto (adaptive)** or compare 720p, 480p and 360p. Auto selects a rendition based on observed throughput when HLS is supported. Use the 30-second sample with browser network throttling to demonstrate switching across six-second segments.
+- Audio uses AAC at 128 or 48 kbps. The same settings panel lets you compare the compressed file sizes. The application can fall back to a compressed MP4 or M4A file when segmented playback is unavailable.
+- For a short real-world smoke test, use MDN's [CC0 Flower clip](https://github.com/mdn/interactive-examples/blob/main/live-examples/media/cc0-videos/flower.mp4). Its five-second duration fits in a single segment, so use the generated video for the adaptive playback test.
 
-## Demonstration
+### Subtitles
 
-- Video: H.264 + AAC, 720p with a 2.5 Mbps target video bitrate, and 360p with a 0.5 Mbps target video bitrate.
-- Audio: AAC, 192 kbps and 48 kbps target bitrates. The synthetic tone is useful for proving playback but is not a realistic listening-quality comparison; use an authorized voice or music recording for that.
-- The playback settings show actual file sizes. Target bitrates are encoder settings, not measured average bitrates; the observed bitrate depends on the content.
-- Choose a quality during playback. The player loads the other file and attempts to resume at the same time. This is manual switching, not automatic bandwidth adaptation. Seek and volume control the active player.
-- The rest of the original account and catalogue interface remains a wireframe. Sign-in, downloads, real subtitles and adaptive streaming are not implemented.
+Open **Subtitle and accessibility settings** in the video player to enable captions manually or opt in to **Noise-based subtitle suggestions**. Suggestions are off by default. After you grant microphone access, the browser checks the sound level during playback. Around two seconds of sustained noise prompts you to turn subtitles on or dismiss the suggestion. Microphone samples stay in the browser, and the player stops listening after the prompt, when you pause, or when you close the player.
 
-The prototype currently binds the media server to localhost. To serve users on other devices, configure a shared service and host it after implementing authorization for community data.
+**Color and Motion** and **Flower** have timed captions. To add captions for another local video, place a matching WebVTT file beside the original, such as `example.vtt` next to `example.mp4`, and refresh the catalogue.
+
+### Publish media from the server
+
+From the server checkout, import and encode one or more files:
+
+```sh
+PYTHONPATH=.deps python3 backend/prepare_media.py "/path/to/Film.mp4" "/path/to/Podcast.mp3"
+```
+
+The command copies media to the local library, imports a matching `.vtt` beside a video if present, and publishes playback files after encoding succeeds. A title appears in **Media server** after viewers refresh. Running the command again with the same file reuses its prepared streams. If different content has the same filename, the command retains the existing file. Run the command with no file arguments to prepare the existing library and the bundled samples. This workflow requires terminal access to the server checkout.
+
+- Add cover artwork to `media/imagens/` with the same base name as the original file, such as `Flower.jpg` for `Flower.mp4`, and refresh the browser.
+- Open a prepared title in the **Media server** shelf and expand **Compression stats** to compare its original file with the HLS renditions. The average bitrates are calculated from size and playback duration. The size change can be an increase for a source that was already compressed.
+
+Flask serves the catalogue, playlists, segments, subtitle tracks and byte-range file requests. It also stores collections and discussion in SQLite. A shareable prototype link requires hosting the built frontend, Flask and the prepared media together. Account sign-in, paid memberships and downloads are interface placeholders.
 
 ## Shared collections
 

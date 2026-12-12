@@ -2,42 +2,24 @@
 from pathlib import Path
 from threading import RLock
 
-from flask import Flask, jsonify, request, send_file
+from flask import Flask, jsonify, request
 import vlc
 from collections_api import collections_api
 from discussion_api import discussion_api
+from media_api import media_api
+from media_library import legacy_file
 
 ROOT = Path(__file__).resolve().parent.parent
-MEDIA = ROOT / 'media'
 app = Flask(__name__)
 app.config['COLLECTIONS_DB'] = ROOT / 'data' / 'collections.sqlite3'
 app.register_blueprint(collections_api)
 app.register_blueprint(discussion_api)
+app.register_blueprint(media_api)
 instance = vlc.Instance('--no-video-title-show')
 player = instance.media_player_new()
 lock = RLock()
 current = {'kind': None, 'quality': None}
 video_window = None
-FILES = {
-    'video': {'best': 'video-best.mp4', 'save-data': 'video-save.mp4'},
-    'audio': {'best': 'audio-best.m4a', 'save-data': 'audio-save.m4a'},
-}
-LABELS = {'video': 'Sample video', 'audio': 'Sample audio'}
-
-@app.get('/api/catalog')
-def catalog():
-    return jsonify([{'kind': kind, 'title': LABELS[kind], 'versions': {
-        q: {'available': (MEDIA / name).is_file(), 'bytes': (MEDIA / name).stat().st_size if (MEDIA / name).is_file() else None}
-        for q, name in variants.items()}} for kind, variants in FILES.items()])
-
-@app.get('/media/<kind>/<quality>')
-def media(kind, quality):
-    name = FILES.get(kind, {}).get(quality)
-    if not name or not (MEDIA / name).is_file():
-        return jsonify(error='Media not found. Run the media preparation script first.'), 404
-    # Flask handles conditional and byte-range requests, used by VLC when seeking.
-    return send_file(MEDIA / name, conditional=True)
-
 @app.get('/api/player')
 def status():
     with lock:
@@ -53,8 +35,8 @@ def control():
         if action in ('play', 'quality'):
             kind = data.get('kind') if action == 'play' else current['kind']
             quality = data.get('quality')
-            name = FILES.get(kind, {}).get(quality)
-            if not name or not (MEDIA / name).is_file():
+            path = legacy_file(kind, quality)
+            if path is None or not path.is_file():
                 return jsonify(error='Media is missing. Run the media preparation script first.'), 400
             position = max(0, player.get_time()) if action == 'quality' else 0
             # VLC handles HTTP streaming, decoding, buffering and playback.

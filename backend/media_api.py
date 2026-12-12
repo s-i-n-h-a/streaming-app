@@ -1,0 +1,76 @@
+"""HTTP catalog and streaming routes shared by the browser and VLC servers."""
+import re
+
+from flask import Blueprint, abort, jsonify, request, send_file, send_from_directory
+
+from media_library import (
+    COVERS, DEMOS, PROCESSED, caption_file, compression_stats, cover_urls, describe, find_source, is_cover,
+    legacy_file, sources,
+)
+
+media_api = Blueprint('media', __name__)
+MEDIA_TYPES = {
+    '.m3u8': 'application/vnd.apple.mpegurl',
+    '.ts': 'video/mp2t',
+    '.mp4': 'video/mp4',
+    '.m4a': 'audio/mp4',
+}
+GENERATION = re.compile(r'(?:demo-(?:video|audio)-\d+|local-(?:video|audio)-[0-9a-f]{24}-[0-9a-f]{12})')
+ASSET = re.compile(r'(?:master\.m3u8|(?:720p|480p|360p|best|save-data)/(?:index\.m3u8|segment_\d+\.ts|stream\.(?:mp4|m4a)))')
+
+
+@media_api.get('/api/catalog')
+def catalog():
+    entries = [describe(source) for source in DEMOS.values()]
+    if request.args.get('include') == 'library':
+        covers = cover_urls()
+        for source in sources():
+            entry = describe(source)
+            if entry is not None:
+                entry['coverImage'] = covers.get(source.path.stem.casefold())
+                entries.append(entry)
+    return jsonify(entries)
+
+
+@media_api.get('/api/stats/<source_id>')
+def stats(source_id):
+    source = find_source(source_id)
+    try:
+        result = compression_stats(source) if source is not None else None
+    except FileNotFoundError:
+        result = None
+    if result is None:
+        return jsonify(error='Compression stats are unavailable for this title.'), 404
+    return jsonify(result)
+
+
+@media_api.get('/media/covers/<filename>')
+def cover(filename):
+    if not is_cover(COVERS / filename):
+        abort(404)
+    return send_from_directory(COVERS, filename, conditional=True)
+
+
+@media_api.get('/media/captions/<source_id>.vtt')
+def captions(source_id):
+    source = find_source(source_id)
+    path = caption_file(source) if source is not None else None
+    if path is None:
+        abort(404)
+    return send_file(path, mimetype='text/vtt', conditional=True)
+
+
+@media_api.get('/media/<kind>/<quality>')
+def media(kind, quality):
+    path = legacy_file(kind, quality)
+    if path is None or not path.is_file():
+        return jsonify(error='Media not found. Run the media preparation script first.'), 404
+    return send_file(path, conditional=True, mimetype=MEDIA_TYPES[path.suffix])
+
+
+@media_api.get('/media/hls/<generation>/<path:asset>')
+def hls_asset(generation, asset):
+    if not GENERATION.fullmatch(generation) or not ASSET.fullmatch(asset):
+        abort(404)
+    extension = '.' + asset.rsplit('.', 1)[1]
+    return send_from_directory(PROCESSED / generation, asset, mimetype=MEDIA_TYPES[extension], conditional=True)

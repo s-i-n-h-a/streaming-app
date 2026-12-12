@@ -1,4 +1,5 @@
 {
+  "title": "Stream Library",
   "description": "Browse a curated movie library, discover what to watch, and stream films with an easy-to-use viewing experience.",
   "robots": {
     "index": false
