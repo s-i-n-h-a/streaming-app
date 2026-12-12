@@ -3,7 +3,29 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import importlib.util
 from pathlib import Path
+from unittest.mock import patch
+
+launcher_path = Path(__file__).resolve().parents[1] / 'start_server.py'
+spec = importlib.util.spec_from_file_location('start_server', launcher_path)
+launcher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(launcher)
+
+
+class PythonLauncherTests(unittest.TestCase):
+    def test_windows_candidates_include_project_environment_and_py_launcher(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            executable = root / '.venv' / 'Scripts' / 'python.exe'
+            executable.parent.mkdir(parents=True)
+            executable.touch()
+            with patch.object(launcher, 'ROOT', root), patch.object(launcher.os, 'name', 'nt'), \
+                 patch.dict(os.environ, {'PYTHON': ''}), \
+                 patch.object(launcher.shutil, 'which', side_effect=lambda name: 'C:/Python/py.exe' if name == 'py' else None):
+                choices = launcher.candidates()
+            self.assertEqual(choices[0], (str(executable),))
+            self.assertIn(('C:/Python/py.exe', '-3'), choices)
 
 
 class ServerLauncherTests(unittest.TestCase):
@@ -13,6 +35,7 @@ class ServerLauncherTests(unittest.TestCase):
         self.project = Path(self.temp.name) / 'project with spaces'
         self.project.mkdir()
         shutil.copy(Path(__file__).resolve().parents[1] / 'start-server.command', self.project)
+        shutil.copy(Path(__file__).resolve().parents[1] / 'start_server.py', self.project)
         (self.project / 'backend').mkdir()
         (self.project / 'backend' / 'web_server.py').touch()
         self.python = self.project / '.venv' / 'bin' / 'python3'

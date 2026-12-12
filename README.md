@@ -19,20 +19,32 @@ For a single-server demo, build the frontend and start Flask:
 
 ```sh
 npm run build
-./start-server.command
+python3 start_server.py
 ```
 
-Open **http://127.0.0.1:5001**. For frontend development, leave Flask running, use `npm run dev -- --host 127.0.0.1` in another terminal, and open **http://127.0.0.1:8443**. On macOS, `start-server.command` and `start-app.command` start those two processes. The server launcher selects an installed Python 3.10+ interpreter; set `PYTHON=/path/to/python3` to choose one explicitly.
+Open **http://127.0.0.1:5001**. For frontend development, leave Flask running, use `npm run dev -- --host 127.0.0.1` in another terminal, and open **http://127.0.0.1:8443**. On macOS, `start-server.command` and `start-app.command` also start those two processes.
 
-The macOS server launcher works from any working directory and checks Python 3.10+, Flask, Werkzeug and their package metadata before starting. It tries the project's `.venv`, then Python on the PATH and common Homebrew locations, with the local `.deps` folder as a fallback. Set `PYTHON` to an executable to choose one explicitly. Run `./start-server.command --check` to verify its selection without starting the server. If dependencies are missing, create `.venv` and install them with `.venv/bin/python -m pip install -r backend/requirements.txt`; install them on the Mac rather than copying platform-specific packages from another operating system.
+The Python server launcher works on Windows, macOS and Linux, including when started from another working directory. It checks Python 3.10+, Flask, Werkzeug and their package metadata; it tries the project's `.venv`, available Python installations and the local `.deps` folder. Set `PYTHON` to an executable to choose one explicitly. Run `python3 start_server.py --check` (or `py -3 start_server.py --check` on Windows) to check dependencies without starting the server. Install dependencies on the target machine rather than copying platform-specific packages from another operating system.
+
+On Windows, install Python 3.10+ and Node.js, then run these commands from PowerShell in the project directory:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+npm install
+npm run build
+py -3 start_server.py
+```
+
+Use `py -3 start_server.py --check` to check dependencies or `py -3 start_server.py --setup-demo` to prepare missing demo media. Install dependencies on Windows instead of copying `.deps` or `.venv` from another operating system.
 
 On first launch, the server offers to download and prepare Big Buck Bunny, generate the sample streams, and prepare any missing catalogue artwork. Answer **y** to set them up. The Bunny download is about 89 MiB, and encoding the playback versions can take several minutes. If you skip setup, start the server without an interactive terminal, or need to retry a failed setup, run the following command from the project directory:
 
 ```sh
-./start-server.command --setup-demo
+python3 start_server.py --setup-demo
 ```
 
-This command prepares missing media without starting another server. After setup finishes, refresh the app.
+On Windows, use `py -3 start_server.py --setup-demo`. This command prepares missing media without starting another server. After setup finishes, refresh the app.
 
 The Bunny video is by the Blender Foundation, [CC BY 3.0](https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_alt.webm); English and Portuguese caption credits are in `assets/demo-captions`.
 
