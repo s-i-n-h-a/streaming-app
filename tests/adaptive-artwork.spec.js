@@ -14,17 +14,30 @@ async function mockConnection(page, { effectiveType = '4g', downlink = 10, saveD
 
 const bunnyArt = page => page.locator('img[src*="/artwork/optimized/big-buck-bunny-"]').first();
 
-test('loads lower-resolution artwork for a slow connection and adapts when it improves', async ({ page }) => {
+test('keeps loaded artwork when the connection improves and uses the new quality for newly displayed artwork', async ({ page }) => {
   await mockConnection(page, { effectiveType: '2g', downlink: 0.3 });
   await page.route('**/api/catalog?include=library', route => route.fulfill({ json: [] }));
   await page.goto('/');
   const image = bunnyArt(page);
   await expect(image).toHaveAttribute('src', /big-buck-bunny-low\.webp$/);
   await expect.poll(() => image.evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
-  const lowWidth = await image.evaluate(element => element.naturalWidth);
   await page.evaluate(() => window.setTestConnection({ effectiveType: '4g', downlink: 10 }));
+  await expect(image).toHaveAttribute('src', /big-buck-bunny-low\.webp$/);
+  await page.getByRole('button', { name: 'More info' }).click();
+  await expect(bunnyArt(page)).toHaveAttribute('src', /big-buck-bunny-standard\.webp$/);
+});
+
+test('a slower connection leaves loaded artwork unchanged and affects newly displayed artwork', async ({ page }) => {
+  await mockConnection(page);
+  await page.route('**/api/catalog?include=library', route => route.fulfill({ json: [] }));
+  await page.goto('/');
+  const image = bunnyArt(page);
   await expect(image).toHaveAttribute('src', /big-buck-bunny-standard\.webp$/);
-  await expect.poll(() => image.evaluate(element => element.naturalWidth)).toBeGreaterThan(lowWidth);
+  await expect.poll(() => image.evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
+  await page.evaluate(() => window.setTestConnection({ effectiveType: '2g', downlink: 0.3 }));
+  await expect(image).toHaveAttribute('src', /big-buck-bunny-standard\.webp$/);
+  await page.getByRole('button', { name: 'More info' }).click();
+  await expect(bunnyArt(page)).toHaveAttribute('src', /big-buck-bunny-low\.webp$/);
 });
 
 test('data saver chooses compressed artwork and local covers use their variants', async ({ page }) => {

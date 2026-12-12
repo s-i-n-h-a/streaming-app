@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 
 export type Cover = string | {
   low: string;
@@ -25,14 +25,9 @@ function lowBandwidth() {
 }
 
 export default function Artwork({ cover, className }: { cover: Cover; className: string }) {
-  const [low, setLow] = useState(lowBandwidth);
-  useEffect(() => {
-    const info = connection();
-    const update = () => setLow(lowBandwidth());
-    info?.addEventListener('change', update);
-    update();
-    return () => info?.removeEventListener('change', update);
-  }, []);
+  const lowUrl = typeof cover === 'object' && 'low' in cover ? cover.low : undefined;
+  const standardUrl = typeof cover === 'object' && 'standard' in cover ? cover.standard : undefined;
+  const low = useMemo(lowBandwidth, [lowUrl, standardUrl]);
   if (typeof cover === 'string') return <img src={cover} alt="" className={`${className} object-cover`} />;
   if ('low' in cover) return <img src={low ? cover.low : cover.standard} alt="" className={`${className} object-cover`} />;
 
