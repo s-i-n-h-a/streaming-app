@@ -588,11 +588,11 @@ export default function App() {
               setListView('');
               setMobileMenuOpen(false);
             }}
-            className="brand-link flex shrink-0 items-center gap-2 text-xl font-black tracking-[-0.05em] text-[#cdf100]"
+            className="brand-link flex shrink-0 items-center gap-2.5 lg:mr-2"
             aria-label="Floppy home"
           >
-            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="size-9 object-contain" width={36} height={36} />
-            Floppy
+            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="h-8 w-auto object-contain" width={28} height={32} />
+            <img src={`${import.meta.env.BASE_URL}FLOPPY.png`} alt="" className="brand-wordmark h-[19px] w-auto object-contain" width={82} height={19} />
           </a>
           <nav className="hidden h-full items-center gap-2 lg:flex" aria-label="Primary navigation">
             {(['Home', 'Movies', 'Series', 'My Library'] as Section[]).map((item) => (
@@ -784,6 +784,19 @@ export default function App() {
           </>
         )}
       </main>
+
+      <footer className="site-footer mt-10 border-t border-[#eeeeee]/10">
+        <div className="mx-auto flex max-w-[1320px] flex-col gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-start md:justify-between">
+          <div className="flex items-center gap-2.5">
+            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="h-7 w-auto" width={24} height={28} />
+            <img src={`${import.meta.env.BASE_URL}FLOPPY.png`} alt="Floppy" className="h-4 w-auto" width={69} height={16} />
+          </div>
+          <div className="max-w-2xl text-sm leading-6 text-[#eeeeee]/70 md:text-right">
+            <p>Big Buck Bunny, Sintel, Tears of Steel, Caminandes, Coffee Run, The Daily Dweebs and Spring © Blender Foundation, licensed under Creative Commons Attribution (CC BY 3.0 / 4.0).</p>
+            <p className="mt-2"><a href="/artwork/credits.html" target="_blank" rel="noreferrer" className="font-semibold text-[#eeeeee] underline decoration-[#eeeeee]/40 underline-offset-4 hover:text-[#cdf100] hover:decoration-[#cdf100]">Artwork credits</a><span className="mx-2 text-[#eeeeee]/35" aria-hidden="true">·</span>Local streaming prototype</p>
+          </div>
+        </div>
+      </footer>
 
       {collectionPrompt && <AddToCollection titleId={collectionPrompt.id} category={collectionPrompt.category} onClose={() => setCollectionPrompt(null)} />}
 

@@ -6,11 +6,36 @@ test('Floppy branding appears in the header and browser tab', async ({ page }) =
   await expect(page).toHaveTitle('Floppy');
   const home = page.getByRole('link', { name: 'Floppy home' });
   await expect(home).toBeVisible();
-  await expect(home).toHaveText('Floppy');
-  await expect(home).toHaveCSS('color', 'rgb(205, 241, 0)');
 
-  const logo = home.locator('img');
+  const logo = home.locator('img').first();
   await expect.poll(() => logo.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   const icon = await page.locator('link[rel="icon"]').getAttribute('href');
   await expect(logo).toHaveAttribute('src', icon);
+
+  const wordmark = home.locator('img[src$="FLOPPY.png"]');
+  await expect(wordmark).toBeVisible();
+  await expect.poll(() => wordmark.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+  const box = await wordmark.boundingBox();
+  expect(box.width / box.height).toBeGreaterThan(4);
+});
+
+test('page titles use Brush Blitz and interface copy uses DM Sans', async ({ page }) => {
+  await page.goto('/');
+
+  const title = page.locator('main h1').first();
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS('font-family', /^"Brush Blitz"/);
+  await expect.poll(() => page.evaluate(async () => (await document.fonts.load('48px "Brush Blitz"')).length)).toBeGreaterThan(0);
+
+  await expect(page.locator('body')).toHaveCSS('font-family', /^"DM Sans"/);
+  await expect(page.locator('main h2').first()).toHaveCSS('font-family', /^"DM Sans"/);
+});
+
+test('footer shows the Floppy wordmark, credits the Blender films and links to artwork credits', async ({ page }) => {
+  await page.goto('/');
+  const footer = page.getByRole('contentinfo');
+  await expect(footer.getByRole('img', { name: 'Floppy' })).toBeVisible();
+  await expect(footer).toContainText('Blender Foundation');
+  await expect(footer).toContainText('CC BY');
+  await expect(footer.getByRole('link', { name: 'Artwork credits' })).toHaveAttribute('href', '/artwork/credits.html');
 });

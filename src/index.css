@@ -1,5 +1,21 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300..800;1,9..40,400&display=swap');
 @import 'tailwindcss';
+
+@font-face {
+  font-family: 'Brush Blitz';
+  src: url('/fonts/BrushBlitz.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* DM Sans for interface copy, Brush Blitz for page titles; heavy weights are softened for a calmer read. */
+@theme {
+  --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Brush Blitz', 'DM Sans', ui-sans-serif, sans-serif;
+  --font-weight-black: 750;
+  --font-weight-extrabold: 700;
+}
 
 @layer base {
   html {
@@ -7,8 +23,12 @@
   }
 
   body {
-    font-family: 'Source Sans 3', sans-serif;
+    font-family: var(--font-sans);
     background: #202020;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-optical-sizing: auto;
   }
 
   button,
@@ -89,7 +109,14 @@
 /* Soft ambient colour replaces decorative artwork. */
 .hero-bloom { background: radial-gradient(ellipse 75% 100% at 75% 45%, rgba(3,76,79,.44), transparent 70%), linear-gradient(125deg,#202020,#003339 60%,#202020); }
 .app-shell main { color:#eeeeee; }
-.app-shell h1,.app-shell h2,.app-shell h3,.app-shell .brand-link { font-family:'IBM Plex Sans',sans-serif; font-weight:700; }
+/* Typography: Brush Blitz page titles, DM Sans headings and copy. */
+.app-shell h2,
+.app-shell h3 { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0.02em; }
+.app-shell h1 { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.01em; line-height: 1.02; }
+.app-shell h1.text-4xl { font-size: clamp(2.5rem, 4vw, 3.25rem); }
+.app-shell article h3 { font-weight: 600; letter-spacing: -0.01em; }
+.app-shell .brand-link { transition: opacity 0.2s; }
+.app-shell .brand-link:hover { opacity: 0.86; }
 .app-shell main input:not([type='checkbox']):not([type='range']):not([type='file']),
 .app-shell main textarea,
 .app-shell main select { background:#003339; color:#eeeeee; border-color:rgba(238,238,238,.28); }
