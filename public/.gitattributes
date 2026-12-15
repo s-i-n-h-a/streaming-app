@@ -6,3 +6,7 @@ artwork/*.jpg -filter -diff -merge -text
 artwork/*.png -filter -diff -merge -text
 artwork/*.webp -filter -diff -merge -text
 artwork/optimized/*.webp -filter -diff -merge -text
+
+# The wordmark and title font are also loaded directly by the frontend.
+FLOPPY.png -filter -diff -merge -text
+fonts/*.ttf -filter -diff -merge -text
