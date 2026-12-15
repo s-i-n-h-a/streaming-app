@@ -28,7 +28,7 @@ def catalog():
         for source in sources():
             if video_only and source.kind != 'video':
                 continue
-            entry = describe(source)
+            entry = describe(source, include_metadata=True)
             if entry is not None:
                 cover = covers.get(source.path.stem.casefold())
                 entry['coverImage'] = cover['original'] if cover else None

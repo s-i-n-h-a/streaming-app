@@ -9,6 +9,7 @@ import MembershipPage, { planPrices } from './MembershipPage';
 import type { Plan } from './MembershipPage';
 import AddToCollection from './AddToCollection';
 import Discussion from './Discussion';
+import { formatTitleMetadata, type TitleMetadata } from './titleMetadata';
 import Collections from './Collections';
 import CompressionStats from './CompressionStats';
 import Artwork from './Artwork';
@@ -68,15 +69,51 @@ const publisherLinks: Record<string, string> = {
 };
 
 const catalogueTitles = [
-  { id: 'vid-01', category: 'Film', title: 'Big Buck Bunny', length: 'Short film', year: '2008', genre: 'Animation', description: 'A gentle rabbit takes on three woodland troublemakers.', shade: 'from-zinc-200 to-zinc-950', progress: 38 },
-  { id: 'vid-02', category: 'Film', title: 'Sintel', length: 'Short film', year: '2010', genre: 'Fantasy', description: 'A young traveler searches for the dragon she once rescued.', shade: 'from-zinc-400 to-black', progress: 67 },
-  { id: 'vid-05', category: 'Film', title: 'Tears of Steel', length: 'Short film', year: '2012', genre: 'Sci-Fi', description: 'A team in a future Amsterdam sets out to stop an army of robots.', shade: 'from-zinc-300 to-zinc-800', progress: 14 },
-  { id: 'vid-07', category: 'Film', title: 'Spring', length: 'Short film', year: '2019', genre: 'Fantasy', description: 'A young shepherd and her dog encounter ancient spirits as winter comes to an end.', shade: 'from-zinc-200 to-zinc-800', progress: 29 },
-  { id: 'vid-03', category: 'Series', title: 'Caminandes', length: 'Animated series', year: '', genre: 'Animation', description: 'A llama named Koro finds that even simple errands can become adventures in Patagonia.', shade: 'from-zinc-100 to-zinc-700', progress: 22 },
-  { id: 'vid-04', category: 'Film', title: 'Coffee Run', length: 'Short film', year: '2020', genre: 'Animation', description: 'A young woman races through bittersweet memories of a past relationship.', shade: 'from-zinc-700 to-black', progress: 51 },
-  { id: 'vid-06', category: 'Film', title: 'The Daily Dweebs', length: 'Short film', year: '2017', genre: 'Comedy', description: 'A backyard filled with unruly animals turns an ordinary day into chaos.', shade: 'from-zinc-500 to-zinc-950', progress: 44 },
-];
-type Title = (typeof catalogueTitles)[number] & {
+  {
+    id: 'vid-01', category: 'Film', title: 'Big Buck Bunny', runtimeMinutes: 10, year: '2008', genre: 'Animation',
+    description: 'A gentle rabbit takes on three forest bullies.',
+    synopsis: 'Big Buck Bunny wants nothing more than a quiet day among the butterflies. When Frankie the squirrel and his two friends turn their pranks on him and the other creatures in the forest, the usually gentle rabbit has had enough. He trades his peaceful routine for an elaborate plan to give the trio a taste of their own tricks.',
+    shade: 'from-zinc-200 to-zinc-950', progress: 38,
+  },
+  {
+    id: 'vid-02', category: 'Film', title: 'Sintel', runtimeMinutes: 15, year: '2010', genre: 'Fantasy',
+    synopsis: 'A young traveler named Sintel nurses an injured baby dragon back to health and calls him Scales. When a larger dragon carries him away, she sets out alone to find him. Her search takes her across harsh landscapes and deep into the mountains, where finding Scales will ask more of her than simply surviving the journey.',
+    shade: 'from-zinc-400 to-black', progress: 67,
+  },
+  {
+    id: 'vid-05', category: 'Film', title: 'Tears of Steel', runtimeMinutes: 12, year: '2012', genre: 'Sci-Fi',
+    synopsis: 'In a future Amsterdam threatened by robots, a small resistance team tries to stop the catastrophe by recreating a meeting from the past. The plan centers on a conversation between an aspiring astronaut and a robotics engineer, whose relationship may hold the key to the present crisis. The short pairs live action with computer generated robots and cityscapes.',
+    shade: 'from-zinc-300 to-zinc-800', progress: 14,
+  },
+  {
+    id: 'vid-07', category: 'Film', title: 'Spring', runtimeMinutes: 8, year: '2019', genre: 'Fantasy',
+    synopsis: 'A young shepherd and her dog venture into the mountains at the end of a long winter. There, she must face ancient spirits to bring the next season to the valley. With no dialogue, the film tells its story through the pair’s movements, the sounds of the landscape, and the first signs of the world waking up.',
+    shade: 'from-zinc-200 to-zinc-950', progress: 29,
+  },
+  {
+    id: 'vid-03', category: 'Series', title: 'Caminandes', runtimeMinutes: 2, year: '2013', genre: 'Animation',
+    synopsis: 'In Gran Dillama, Koro the llama spots something tasty on the other side of a fence. What should be a simple snack turns into a stubborn contest with the fence, and an armadillo offers an unexpected clue about the way through. The episode uses physical comedy and the wide Patagonian landscape to make a tiny problem feel enormous.',
+    shade: 'from-zinc-100 to-zinc-700', progress: 22,
+  },
+  {
+    id: 'vid-04', category: 'Film', title: 'Coffee Run', runtimeMinutes: 3, year: '2020', genre: 'Animation',
+    synopsis: 'A cup of coffee sends a young woman racing through memories of a relationship. Each new setting brings up a different part of their time together, from small shared pleasures to difficult moments. The short borrows the movement of a side-scrolling game to keep her running even as the places and emotions around her change.',
+    shade: 'from-zinc-700 to-black', progress: 51,
+  },
+  {
+    id: 'vid-06', category: 'Film', title: 'The Daily Dweebs', runtimeMinutes: 1, year: '2017', genre: 'Comedy',
+    synopsis: 'Dixey is a pet dog in a tidy 1950s American suburb, where an ordinary moment can turn into a big drama. The pilot follows his quick changes of mood as curiosity and excitement take over. Lively expressions and precisely timed physical gags tell the story in just over a minute.',
+    shade: 'from-zinc-500 to-zinc-950', progress: 44,
+  },
+] satisfies Title[];
+type Title = TitleMetadata & {
+  id: string;
+  title: string;
+  category: 'Film' | 'Series';
+  description?: string;
+  synopsis: string;
+  shade: string;
+  progress: number;
   episodes?: number;
 };
 
@@ -235,9 +272,12 @@ export default function App() {
   const bunny = catalog?.find(entry => !entry.demo && entry.kind === 'video' && entry.title.toLowerCase() === 'big buck bunny');
   const content = useMemo<Title[]>(() => [
     ...catalogueTitles,
-    ...(catalog ?? []).filter(entry => entry.kind === 'video' && !entry.demo && entry.id !== bunny?.id).map(entry => ({
-      id: entry.id, title: entry.title, category: 'Film', genre: 'Video',
-      length: '', year: '', description: 'From the media server.',
+    ...(catalog ?? []).filter(entry => entry.kind === 'video' && !entry.demo && entry.id !== bunny?.id).map<Title>(entry => ({
+      id: entry.id, title: entry.title, category: 'Film',
+      year: entry.year == null ? '' : String(entry.year),
+      genre: entry.genre ?? '',
+      runtimeMinutes: entry.durationSeconds == null ? undefined : entry.durationSeconds / 60,
+      synopsis: entry.description ?? 'A synopsis has not been added for this movie yet.',
       shade: 'from-zinc-300 to-zinc-900', progress: 0,
     })),
   ], [catalog, bunny?.id]);
@@ -528,7 +568,7 @@ export default function App() {
         {showProgress && <div className="absolute inset-x-0 bottom-0 h-1 overflow-hidden rounded-full bg-[#202020]/20"><div className="h-full rounded-full bg-[#cdf100]" style={{ width: `${item.progress}%` }} /></div>}
       </div>
       <CardHeading className="mt-3 font-bold tracking-tight"><button onClick={() => openDetails(item)} aria-label={`View ${item.title}`} className="block w-full truncate rounded-xl text-left before:absolute before:inset-0 before:rounded-xl focus-visible:before:ring-2 focus-visible:before:ring-[#cdf100]">{item.title}</button></CardHeading>
-      <p className="mt-1 text-xs text-[#eeeeee]/75">{[item.year, item.genre, item.length].filter(Boolean).join(' · ')}</p>
+      <p className="mt-1 text-xs text-[#eeeeee]/75">{formatTitleMetadata(item)}</p>
     </article>
   );
 
@@ -732,10 +772,9 @@ export default function App() {
               {posterImages[detail.id] && <Artwork cover={posterImages[detail.id]} className="absolute inset-0 size-full" />}
               <div className="absolute inset-0 bg-gradient-to-r from-[#202020] via-[#202020]/75 to-transparent" />
               <div className="relative z-10 flex min-h-[520px] max-w-2xl flex-col justify-end p-6 text-[#eeeeee] sm:min-h-[600px] sm:p-12">
-                {detail.category !== 'Film' && <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#eeeeee]">{detail.category}</p>}
                 <h1 className="mt-4 text-3xl font-black tracking-[-0.04em] sm:text-5xl lg:text-6xl">{detail.title}</h1>
-                <p className="mt-4 text-sm font-semibold text-[#eeeeee]/85">{[detail.year, detail.genre, detail.length].filter(Boolean).join(' · ')}</p>
-                <p className="mt-6 max-w-lg text-base leading-7 text-[#eeeeee]/85">{detail.description}</p>
+                <p className="mt-4 text-sm font-semibold text-[#eeeeee]/85">{formatTitleMetadata(detail)}</p>
+                <p className="mt-6 max-w-lg text-base leading-7 text-[#eeeeee]/85">{detail.synopsis}</p>
                 <div className="mt-8 flex flex-wrap gap-3">
                   {publisherLinks[detail.id] && !(detail.id === 'vid-01' && bunny) ? (
                     <a href={publisherLinks[detail.id]} target="_blank" rel="noreferrer" className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> Watch</a>

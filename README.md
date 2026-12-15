@@ -75,6 +75,8 @@ PYTHONPATH=.deps python3 backend/prepare_media.py "/path/to/Film.mp4"
 
 The command copies media to the local library, imports a matching `.vtt` beside a video if present, and publishes playback files after encoding succeeds. The title appears in the catalogue after viewers refresh. Running the command again with the same file reuses its prepared streams. If different content has the same filename, the command retains the existing file. Run the command with no file arguments to prepare the existing library and the bundled samples. This workflow requires terminal access to the server checkout.
 
+Floppy reads the runtime from the prepared stream. To add a release year, genre, or synopsis for an imported film, place a matching file such as `Film.metadata.json` next to `Film.mp4` in `media/library/videos`. For example, use `{"year": 2024, "genre": "Animation", "description": "A short film about a lighthouse keeper."}`.
+
 - Add cover artwork to `media/imagens/` with the same base name as the original file, such as `Flower.jpg` for `Flower.mp4`. Run `PYTHONPATH=.deps python3 backend/prepare_media.py` to generate both cover variants, then refresh the browser. Until prepared, the original cover is used. To regenerate the included catalogue artwork from its credited source files, run `python3 scripts/prepare_artwork.py` with FFmpeg available.
 - Open a prepared title and expand **Compression stats** to compare its original file with the HLS renditions. The average bitrates are calculated from size and playback duration. The size change can be an increase for a source that was already compressed.
 

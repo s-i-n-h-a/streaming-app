@@ -7,6 +7,10 @@ export type CatalogEntry = {
   kind: 'video' | 'audio';
   title: string;
   demo: boolean;
+  year?: number;
+  genre?: string;
+  description?: string;
+  durationSeconds?: number;
   coverImage?: string | null;
   coverImages?: { low: string; standard: string };
   captions?: string;
