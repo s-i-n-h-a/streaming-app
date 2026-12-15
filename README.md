@@ -50,10 +50,10 @@ The Bunny video is by the Blender Foundation, [CC BY 3.0](https://commons.wikime
 
 ## Test playback and compression
 
-- Open **Color and Motion** under **Movies** to compare in-app playback settings. Featured films open their publisher pages. Their credited artwork is included locally.
-- The video uses H.264 and, when the source includes audio, AAC. In **Playback settings**, choose **Auto (adaptive)** or compare 720p, 480p and 360p. Auto selects a rendition based on observed throughput when HLS is supported. The player can fall back to a compressed MP4 when segmented playback is unavailable. Use the 30-second sample with browser network throttling to demonstrate switching across six-second segments.
+- Open **Big Buck Bunny** to compare playback settings after preparing the demo media. Other featured films can link to their publisher pages. Their credited artwork is included locally.
+- The video uses H.264 and, when the source includes audio, AAC. In **Playback settings**, choose **Auto (adaptive)** or compare 720p, 480p and 360p. Auto selects a rendition based on observed throughput when HLS is supported. The player can fall back to a compressed MP4 when segmented playback is unavailable. Use browser network throttling during Big Buck Bunny to demonstrate switching across six-second segments.
 - Catalogue artwork is stored as two compressed WebP variants, up to 240 and 960 pixels wide. Browsers exposing the Network Information API select the smaller image for data saver, 2G/3G, or estimated downlink below 1.5 Mbps; other browsers use the standard image. Artwork already displayed keeps its selected version when the connection changes; newly displayed artwork uses the current estimate. This is a browser estimate, not the throughput measurement used by adaptive video playback.
-- For a short real-world smoke test, use MDN's [CC0 Flower clip](https://github.com/mdn/interactive-examples/blob/main/live-examples/media/cc0-videos/flower.mp4). Its five-second duration fits in a single segment, so use the generated video for the adaptive playback test.
+- For a short real-world smoke test, use MDN's [CC0 Flower clip](https://github.com/mdn/interactive-examples/blob/main/live-examples/media/cc0-videos/flower.mp4). Its five-second duration fits in a single segment, so use Big Buck Bunny for the adaptive playback test.
 
 ### Subtitles
 
@@ -63,7 +63,7 @@ Open **Subtitle and accessibility settings** in the video player to enable capti
 
 After completing setup and preparing the generated samples, install Playwright's Chromium browser with `npx playwright install chromium`, then run `npm run test:e2e`. The tests build the frontend, start Flask on port 5017, and use Chromium to compare playback on slow and fast connections. Set `PYTHON` to a Python executable if `python3` is unavailable. The Python environment needs Flask and the project dependencies.
 
-**Color and Motion** and **Flower** have timed captions. To add captions for another local video, place a matching WebVTT file beside the original in `media/library/videos`, such as `example.vtt` next to `example.mp4`, and refresh the catalogue. For selectable English and Portuguese tracks, use `example.en.vtt` and `example.pt.vtt`; choose the language in the player's accessibility settings.
+**Big Buck Bunny** has English and Portuguese captions. **Flower** has timed captions when installed with its caption file. To add captions for another local video, place a matching WebVTT file beside the original in `media/library/videos`, such as `example.vtt` next to `example.mp4`, and refresh the catalogue. For selectable English and Portuguese tracks, use `example.en.vtt` and `example.pt.vtt`; choose the language in the player's accessibility settings.
 
 ### Publish media from the server
 

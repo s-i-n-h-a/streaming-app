@@ -54,7 +54,6 @@ const catalogueArtwork: Record<string, Cover> = {
   'vid-05': artwork('tears-of-steel'),
   'vid-06': artwork('daily-dweebs'),
   'vid-07': artwork('spring'),
-  'video-pattern': artwork('color-and-motion'),
 };
 
 const publisherLinks: Record<string, string> = {
@@ -75,7 +74,6 @@ const catalogueTitles = [
   { id: 'vid-03', category: 'Series', title: 'Caminandes', length: 'Animated series', year: '', genre: 'Animation', description: 'A llama named Koro finds that even simple errands can become adventures in Patagonia.', shade: 'from-zinc-100 to-zinc-700', progress: 22 },
   { id: 'vid-04', category: 'Film', title: 'Coffee Run', length: 'Short film', year: '2020', genre: 'Animation', description: 'A young woman races through bittersweet memories of a past relationship.', shade: 'from-zinc-700 to-black', progress: 51 },
   { id: 'vid-06', category: 'Film', title: 'The Daily Dweebs', length: 'Short film', year: '2017', genre: 'Comedy', description: 'A backyard filled with unruly animals turns an ordinary day into chaos.', shade: 'from-zinc-500 to-zinc-950', progress: 44 },
-  { id: 'video-pattern', category: 'Film', title: 'Color and Motion', length: '30 seconds', year: '', genre: 'Video', description: 'A geometric color pattern with a steady tone for comparing playback quality.', shade: 'from-zinc-300 to-zinc-900', progress: 0 },
 ];
 type Title = (typeof catalogueTitles)[number] & {
   episodes?: number;
@@ -296,9 +294,7 @@ export default function App() {
   const isLocalTitle = selected.id.startsWith('local-');
   const mediaEntry = selected.id === 'vid-01' && bunny ? bunny : catalog?.find(entry =>
     isLocalTitle ? entry.id === selected.id : entry.demo && entry.kind === 'video');
-  const captionTracks = selected.id === 'video-pattern'
-    ? [{ language: 'en', label: 'English', url: '/captions/color-and-motion.vtt' }]
-    : mediaEntry?.captionTracks?.length ? mediaEntry.captionTracks
+  const captionTracks = mediaEntry?.captionTracks?.length ? mediaEntry.captionTracks
     : mediaEntry?.captions ? [{ language: 'en', label: 'English', url: mediaEntry.captions }] : [];
   const selectedCaption = captionTracks.find(track => track.language === captionLanguage) ?? captionTracks[0];
   const captionSource = selectedCaption?.url;
