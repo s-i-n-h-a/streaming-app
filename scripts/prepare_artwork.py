@@ -11,7 +11,7 @@ ART = {
     'big-buck-bunny.jpg': None, 'sintel.jpg': None,
     'caminandes.webp': (4, 320, 178, 2), 'coffee-run.webp': (5, 320, 134, 7),
     'tears-of-steel.webp': (110, 144, 81, 37), 'daily-dweebs.webp': (3, 320, 180, 4),
-    'spring.webp': (7, 320, 132, 5), 'color-and-motion.jpg': None,
+    'spring.webp': (7, 320, 132, 5),
 }
 
 

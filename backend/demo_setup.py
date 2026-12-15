@@ -29,7 +29,6 @@ ART_HASHES = {
     'tears-of-steel.webp': '6b11f19092ac56e434f9c2554c3a98275e03df63067f1120afb2246efcc5459b',
     'daily-dweebs.webp': '7444c09f141673a577a07fee9b2d975849b342c1efad8d88d53535c62cf5ec68',
     'spring.webp': 'ffd8bc740edda28f2a4a01328548e86f4b0af36aaeaba7f6e05e5c4850049ad4',
-    'color-and-motion.jpg': '1f63c39260f7a7a681ff7f16d24c84d931cacddbc325f10522d0f75e6622b37f',
 }
 
 

@@ -1,12 +1,14 @@
 import Chevron from './Chevron';
+import Plus from './Plus';
 import Artwork from './Artwork';
 import type { Cover } from './Artwork';
 import { collectionHeaders } from './collectionIdentity';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { formatTitleMetadata, type TitleMetadata } from './titleMetadata';
 
-type Title = { id: string; title: string; category: string; genre: string; shade: string };
+type Title = TitleMetadata & { id: string; title: string; category: string; shade: string };
 type Collection = { id: string; name: string; description: string; createdAt: string; items: string[]; isMine: boolean; ownerKnown: boolean };
-type Props = { titles: Title[]; posterImages: Record<string, Cover>; onOpenTitle: (item: Title) => void; mode?: 'manage' | 'explore'; query?: string; onSelectionChange?: (open: boolean) => void };
+type Props = { titles: Title[]; libraryIds?: string[]; recentIds?: string[]; posterImages: Record<string, Cover>; onOpenTitle: (item: Title) => void; mode?: 'manage' | 'explore'; query?: string; onSelectionChange?: (open: boolean) => void };
 
 async function api(path: string, init?: RequestInit) {
   const response = await fetch(path, { ...init, headers: collectionHeaders(init?.headers) });
@@ -15,22 +17,24 @@ async function api(path: string, init?: RequestInit) {
   return data;
 }
 
-export default function Collections({ titles, posterImages, onOpenTitle, mode = 'manage', query = '', onSelectionChange }: Props) {
+export default function Collections({ titles, libraryIds = [], recentIds = [], posterImages, onOpenTitle, mode = 'manage', query = '', onSelectionChange }: Props) {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [selectedId, setSelectedId] = useState(() => new URLSearchParams(location.search).get('collection'));
   const [creating, setCreating] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [cardMenuId, setCardMenuId] = useState<string | null>(null);
+  const [editTarget, setEditTarget] = useState<Collection | null>(null);
+  const [pendingCollectionDeletion, setPendingCollectionDeletion] = useState<Collection | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [pendingRemoval, setPendingRemoval] = useState<Title | null>(null);
   const [titleQuery, setTitleQuery] = useState('');
+  const [addSource, setAddSource] = useState<'All' | 'From library' | 'Recently watched'>('All');
   const isInView = (collection: Collection) => mode === 'explore' ? collection.ownerKnown && !collection.isMine : collection.isMine || !collection.ownerKnown;
   const current = collections.find(collection => collection.id === selectedId && isInView(collection));
   const visibleCollections = collections.filter(collection => isInView(collection) && (mode !== 'explore' || `${collection.name} ${collection.description}`.toLowerCase().includes(query.trim().toLowerCase())));
@@ -43,8 +47,9 @@ export default function Collections({ titles, posterImages, onOpenTitle, mode = 
     setSelectedId(id);
     setAdding(false);
     setEditing(false);
-    setDeleting(false);
-    setMenuOpen(false);
+    setCardMenuId(null);
+    setEditTarget(null);
+    setPendingRemoval(null);
     setNotice('');
   };
   const load = async () => {
@@ -57,13 +62,13 @@ export default function Collections({ titles, posterImages, onOpenTitle, mode = 
     onSelectionChange?.(Boolean(current) || (loading && Boolean(selectedId)));
   }, [current?.id, loading, selectedId, onSelectionChange]);
   useEffect(() => {
-    if (!menuOpen) return;
-    const closeOutside = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false); };
-    const closeEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenuOpen(false); };
+    if (!cardMenuId) return;
+    const closeOutside = (event: PointerEvent) => { if (!(event.target as Element).closest('[data-collection-menu]')) setCardMenuId(null); };
+    const closeEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setCardMenuId(null); };
     document.addEventListener('pointerdown', closeOutside);
     document.addEventListener('keydown', closeEscape);
     return () => { document.removeEventListener('pointerdown', closeOutside); document.removeEventListener('keydown', closeEscape); };
-  }, [menuOpen]);
+  }, [cardMenuId]);
 
   useEffect(() => {
     const update = () => setSelectedId(new URLSearchParams(location.search).get('collection'));
@@ -74,31 +79,34 @@ export default function Collections({ titles, posterImages, onOpenTitle, mode = 
     event.preventDefault();
     setBusy(true); setError('');
     try {
-      const created: Collection = await api('/api/collections', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, description }) });
+      const created: Collection = await api('/api/collections', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, description: '' }) });
       setCollections(previous => [created, ...previous]);
-      setName(''); setDescription(''); setCreating(false); updateUrl(created.id);
+      setName(''); setCreating(false); updateUrl(created.id);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not create collection.'); }
     finally { setBusy(false); }
   };
   const edit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!current) return;
+    const target = editTarget ?? current;
+    if (!target) return;
     setBusy(true); setError('');
     try {
-      const updated: Collection = await api(`/api/collections/${current.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, description }) });
+      const updated: Collection = await api(`/api/collections/${target.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, description }) });
       setCollections(previous => previous.map(collection => collection.id === updated.id ? updated : collection));
-      setEditing(false);
+      setEditing(false); setEditTarget(null);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not edit collection.'); }
     finally { setBusy(false); }
   };
-  const removeCollection = async () => {
-    if (!current) return;
+  const removeCollection = async (target: Collection | undefined = current) => {
+    if (!target) return;
     setBusy(true); setError('');
     try {
-      await api(`/api/collections/${current.id}`, { method: 'DELETE' });
-      setCollections(previous => previous.filter(collection => collection.id !== current.id));
-      updateUrl(null);
-      setNotice('Collection removed.');
+      await api(`/api/collections/${target.id}`, { method: 'DELETE' });
+      setCollections(previous => previous.filter(collection => collection.id !== target.id));
+      if (current?.id === target.id) updateUrl(null);
+      setPendingCollectionDeletion(null);
+      setCardMenuId(null);
+      setNotice('');
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not remove collection.'); }
     finally { setBusy(false); }
   };
@@ -111,46 +119,47 @@ export default function Collections({ titles, posterImages, onOpenTitle, mode = 
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not update collection.'); }
     finally { setBusy(false); }
   };
-  const share = async () => {
-    try { const url = new URL(location.href); url.searchParams.set('explore', '1'); await navigator.clipboard.writeText(url.href); setNotice('Link copied.'); }
+  const share = async (target: Collection) => {
+    try { const url = new URL(location.href); url.searchParams.set('collection', target.id); url.searchParams.set('explore', '1'); await navigator.clipboard.writeText(url.href); setNotice('Link copied.'); }
     catch { setNotice('Copy the link from your browser’s address bar to share this collection.'); }
   };
   return <section className="mb-14" aria-label="Collections">
     {current ? <>
-      <button type="button" onClick={() => updateUrl(null)} className="mb-6 flex items-center gap-2 text-sm font-bold text-[#eeeeee]/75 hover:text-[#cdf100]"><Chevron direction="back" /> {mode === 'manage' ? 'My Library' : 'Explore collections'}</button>
-      <div className="flex flex-wrap items-start justify-between gap-5">
-        <div className="min-w-0 flex-1"><h1 className="break-words text-4xl font-black tracking-[-0.05em]">{current.name}</h1>{current.description && <p className="mt-3 max-w-2xl whitespace-pre-wrap break-words text-sm leading-6 text-[#eeeeee]/75">{current.description}</p>}</div>
-        <div className="flex shrink-0 items-center gap-3">
-          {mode === 'manage' && <button onClick={() => setAdding(!adding)} className="action-primary px-5 py-3 text-xs font-black">{adding ? 'Done adding' : '+ Add titles'}</button>}
-          <div className="relative" ref={menuRef}>
-            <button type="button" aria-label="Collection options" aria-expanded={menuOpen} aria-controls="collection-options" onClick={() => setMenuOpen(!menuOpen)} className="grid h-11 w-11 place-items-center rounded-full border border-[#eeeeee]/40 bg-[#003339] text-xl font-black leading-none shadow-lg hover:border-[#cdf100]">⋯</button>
-            {menuOpen && <div id="collection-options" className="absolute right-0 top-full z-20 mt-2 w-52 glass-panel border border-[#eeeeee]/25 bg-[#003339] p-1 text-[#eeeeee] shadow-xl">
-              {mode === 'manage' && <>
-                <button onClick={() => { setName(current.name); setDescription(current.description); setEditing(true); setDeleting(false); setMenuOpen(false); }} className="block w-full rounded-none px-3 py-3 text-left text-sm font-bold hover:bg-[#003339]">Edit</button>
-                <button onClick={() => { setDeleting(true); setEditing(false); setMenuOpen(false); }} className="block w-full rounded-none px-3 py-3 text-left text-sm font-bold hover:bg-[#003339]">Remove collection</button>
-              </>}
-              <button onClick={() => { setMenuOpen(false); void share(); }} className="block w-full rounded-none px-3 py-3 text-left text-sm font-bold hover:bg-[#003339]">Copy collection link</button>
-            </div>}
-          </div>
-        </div>
-      </div>
-      {editing && <form onSubmit={edit} className="mt-6 grid gap-4 glass-panel border border-[#eeeeee]/25 bg-[#003339] p-5 sm:p-6"><label className="text-sm font-bold">Collection name<input autoFocus required maxLength={60} value={name} onChange={event => setName(event.target.value)} className="mt-2 block w-full rounded-md border border-[#eeeeee]/25 px-3 py-3 font-normal" /></label><label className="text-sm font-bold">Description <span className="font-normal text-[#eeeeee]/75">(optional)</span><textarea maxLength={200} value={description} onChange={event => setDescription(event.target.value)} className="mt-2 block min-h-20 w-full rounded-md border border-[#eeeeee]/25 px-3 py-3 font-normal" /></label><div className="flex gap-3"><button disabled={busy} className="border border-[#eeeeee]/25 bg-[#003339] px-5 py-3 text-xs font-bold text-[#eeeeee] disabled:opacity-50">Save changes</button><button type="button" onClick={() => setEditing(false)} className="border border-[#eeeeee]/25 px-5 py-3 text-xs font-bold">Cancel</button></div></form>}
-      {deleting && <div className="mt-6 glass-panel border border-[#eeeeee]/25 bg-[#003339] p-5"><p className="font-bold">Remove this collection?</p><div className="mt-4 flex gap-3"><button disabled={busy} onClick={() => void removeCollection()} className="border border-[#eeeeee]/25 bg-[#003339] px-5 py-3 text-xs font-bold text-[#eeeeee] disabled:opacity-50">Remove</button><button onClick={() => setDeleting(false)} className="border border-[#eeeeee]/25 px-5 py-3 text-xs font-bold">Cancel</button></div></div>}
+      <button type="button" onClick={() => updateUrl(null)} className="shelf-action mb-6 inline-flex items-center gap-2 px-3 py-2 text-base font-bold"><Chevron direction="back" /> {mode === 'manage' ? 'My Library' : 'Explore collections'}</button>
+      <div className="flex items-start justify-between gap-4"><div className="min-w-0"><h2 className="break-words text-4xl font-black tracking-[-0.05em]">{current.name}</h2>{current.description && <p className="mt-3 max-w-2xl whitespace-pre-wrap break-words text-sm leading-6 text-[#eeeeee]/75">{current.description}</p>}</div>{mode === 'manage' && <div data-collection-menu className="relative shrink-0"><button type="button" aria-label={`Options for ${current.name}`} aria-expanded={cardMenuId === current.id} onClick={() => setCardMenuId(cardMenuId === current.id ? null : current.id)} className="grid size-11 place-items-center text-2xl leading-none hover:text-[#cdf100]">⋯</button>{cardMenuId === current.id && <div className="collection-actions-menu absolute right-0 top-full z-30 mt-1 w-48 rounded-xl border border-[#eeeeee]/25 p-1 shadow-xl"><button type="button" onClick={() => { setPendingCollectionDeletion(current); setCardMenuId(null); }} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-bold hover:bg-[#003339]">Delete collection</button><button type="button" onClick={() => { setEditTarget(current); setName(current.name); setDescription(current.description); setEditing(true); setCardMenuId(null); }} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-bold hover:bg-[#003339]">Edit collection</button><button type="button" onClick={() => { setCardMenuId(null); void share(current); }} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-bold hover:bg-[#003339]">Copy link</button></div>}</div>}</div>
+      {editing && editTarget?.id === current.id && <form onSubmit={edit} className="popup-surface mt-6 grid gap-4 rounded-2xl border border-[#eeeeee]/25 p-5 sm:p-6"><label className="text-sm font-bold">Collection name<input autoFocus required maxLength={60} value={name} onChange={event => setName(event.target.value)} className="mt-2 block w-full rounded-xl border border-[#eeeeee]/25 px-3 py-3 font-normal" /></label><div className="flex gap-3"><button disabled={busy} className="action-primary px-5 py-3 text-xs font-black">Save changes</button><button type="button" onClick={() => { setEditing(false); setEditTarget(null); }} className="shelf-action px-5 py-3 text-xs font-bold">Cancel</button></div></form>}
       {notice && <p role="status" className="mt-4 text-sm font-bold">{notice}</p>}
       {adding && <div className="mt-6 glass-panel border border-[#eeeeee]/25 bg-[#003339] p-5 sm:p-6">
-        <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="text-xl font-black">Add titles</h3><p className="mt-1 text-xs text-[#eeeeee]/75">Choose movies or series for this collection.</p></div><label className="text-xs font-bold">Search <input value={titleQuery} onChange={event => setTitleQuery(event.target.value)} className="ml-2 rounded-md border border-[#eeeeee] px-3 py-2 text-sm" placeholder="Title or genre" /></label></div>
+        <div className="flex flex-wrap items-end justify-between gap-3"><h3 className="text-xl font-black">Add titles</h3><label className="pill-control flex h-10 w-full max-w-[260px] items-center gap-2 rounded-full border border-[#eeeeee]/30 bg-transparent px-4 text-[#eeeeee]"><svg aria-hidden="true" viewBox="0 0 24 24" className="size-[17px] shrink-0 fill-none stroke-current stroke-2"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg><input type="search" aria-label="Find a title for this collection" value={titleQuery} onChange={event => setTitleQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder="Find a movie or series" /></label></div>
+        <div role="group" aria-label="Choose titles from" className="mt-4 flex flex-wrap gap-2">{(['All', 'From library', 'Recently watched'] as const).map(source => <button key={source} type="button" aria-pressed={addSource === source} onClick={() => setAddSource(source)} className="border border-[#eeeeee]/25 px-4 py-2 text-xs font-bold">{source}</button>)}</div>
         <div className="mt-4 divide-y divide-[#eeeeee]/20 border-t border-[#eeeeee]/20">
-          {titles.filter(item => `${item.title} ${item.genre} ${item.category}`.toLowerCase().includes(titleQuery.toLowerCase())).map(item => <div key={item.id} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><p className="font-bold">{item.title}</p><p className="text-xs text-[#eeeeee]/75">{item.category} · {item.genre}</p></div><button disabled={busy} onClick={() => void toggle(item)} className={`shrink-0 border border-[#eeeeee]/25 px-4 py-2 text-xs font-bold ${current.items.includes(item.id) ? 'bg-[#003339] text-[#eeeeee]' : 'bg-[#003339] text-[#eeeeee]'}`}>{current.items.includes(item.id) ? 'Added ✓' : '+ Add'}</button></div>)}
+          {titles.filter(item => item.title.toLowerCase().includes(titleQuery.trim().toLowerCase()) && (addSource === 'All' || (addSource === 'From library' ? libraryIds.includes(item.id) : recentIds.includes(item.id)))).map(item => <div key={item.id} className="flex items-center justify-between gap-3 py-3"><p className="min-w-0 font-bold">{item.title}</p><button disabled={busy} onClick={() => void toggle(item)} aria-label={current.items.includes(item.id) ? `Remove ${item.title} from collection` : `Add ${item.title} to collection`} aria-pressed={current.items.includes(item.id)} className="inline-flex size-10 shrink-0 items-center justify-center border-0 bg-transparent text-xs font-bold text-[#eeeeee] hover:text-[#cdf100]">{current.items.includes(item.id) ? '✓' : <Plus />}</button></div>)}
         </div>
+        <div className="mt-5 flex justify-end"><button type="button" onClick={() => setAdding(false)} className="action-primary px-5 py-2 text-sm font-bold">Done</button></div>
       </div>}
       <h3 className="mb-4 mt-8 text-xl font-black">In this collection</h3>
-      {selectedTitles.length ? <div className="flex flex-wrap gap-5">{selectedTitles.map(item => <article key={item.id} className="glass-panel w-[calc((100vw-60px)/2)] max-w-[190px] shrink-0 border border-[#eeeeee]/25 bg-[#003339]"><button onClick={() => onOpenTitle(item)} className="block w-full text-left"><span className="poster-slot relative block aspect-square overflow-hidden">{posterImages[item.id] && <Artwork cover={posterImages[item.id]} className="absolute inset-0 size-full" />}</span><span className="block p-4"><strong className="block">{item.title}</strong><span className="mt-1 block text-xs text-[#eeeeee]/75">{item.category} · {item.genre}</span></span></button>{mode === 'manage' && <button disabled={busy} onClick={() => void toggle(item)} className="mx-3 mb-3 px-2 py-1 text-xs font-bold underline">Remove</button>}</article>)}</div> : <p className="border border-dashed border-[#eeeeee]/25 p-8 text-sm text-[#eeeeee]/75">No titles yet. Choose “Add titles” to start your collection.</p>}
+      <div className="flex flex-wrap gap-5">{selectedTitles.map(item => <article key={item.id} className="group relative w-[calc((100vw-60px)/2)] max-w-[190px] shrink-0">
+        <div className="poster-slot relative aspect-square overflow-hidden rounded-xl">{posterImages[item.id] ? <Artwork cover={posterImages[item.id]} className="absolute inset-0 size-full transition-transform duration-500 group-hover:scale-105" /> : <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-4xl text-[#eeeeee]/50">▶</span>}</div>
+        <h4 className="mt-3 font-bold tracking-tight"><button onClick={() => onOpenTitle(item)} aria-label={`View ${item.title}`} className="block w-full truncate rounded-xl text-left before:absolute before:inset-0 before:rounded-xl focus-visible:before:ring-2 focus-visible:before:ring-[#cdf100]">{item.title}</button></h4>
+        <p className="mt-1 text-xs text-[#eeeeee]/75">{formatTitleMetadata(item)}</p>
+        {mode === 'manage' && <button type="button" disabled={busy} onClick={() => setPendingRemoval(item)} aria-label={`Remove ${item.title} from collection`} className="absolute right-2 top-2 z-10 grid size-8 place-items-center text-2xl font-light leading-none text-[#eeeeee] drop-shadow-[0_1px_3px_#202020] hover:text-[#cdf100]">×</button>}
+      </article>)}
+      {mode === 'manage' && !adding && <button type="button" onClick={() => setAdding(true)} className="flex w-[calc((100vw-60px)/2)] max-w-[190px] shrink-0 flex-col items-center justify-center gap-1 self-start rounded-xl border border-dashed border-[#eeeeee]/40 text-sm font-bold hover:border-[#cdf100] hover:text-[#cdf100] aspect-square"><span aria-hidden="true" className="text-5xl font-light leading-none text-[#cdf100]">+</span>Add titles</button>}
+      {mode === 'explore' && !selectedTitles.length && <p className="w-full rounded-2xl border border-dashed border-[#eeeeee]/30 p-6 text-sm text-[#eeeeee]/75">No titles yet.</p>}
+      </div>
+      {pendingRemoval && <div role="dialog" aria-modal="true" aria-label="Remove from collection" className="fixed inset-0 z-50 grid place-items-center bg-[#202020]/80 p-5" onKeyDown={event => { if (event.key === 'Escape') setPendingRemoval(null); }}><div className="popup-surface w-full max-w-md rounded-2xl border border-[#eeeeee]/25 p-6 shadow-2xl"><h3 className="text-xl font-bold">Do you want to remove this {pendingRemoval.category === 'Series' ? 'series' : 'movie'} from the collection?</h3><p className="mt-2 text-sm text-[#eeeeee]/75">{pendingRemoval.title}</p><div className="mt-6 flex justify-end gap-3"><button type="button" onClick={() => setPendingRemoval(null)} className="shelf-action px-4 py-2 text-sm font-bold">Cancel</button><button type="button" disabled={busy} onClick={async () => { const item = pendingRemoval; await toggle(item); setPendingRemoval(null); }} className="action-primary px-4 py-2 text-sm font-bold">Remove</button></div></div></div>}
+
     </> : <>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-4"><div>{mode === 'manage' && <h2 className="mt-1 text-2xl font-black">Collections</h2>}</div>{mode === 'manage' && <button onClick={() => { setCreating(!creating); setError(''); }} className="px-3 py-2 text-xs font-bold text-[#eeeeee]/75 hover:bg-[#003339] hover:text-[#eeeeee]">{creating ? 'Cancel' : 'Create collection'}</button>}</div>
+      <div className="mb-5">{mode === 'manage' && <h2 className="mt-1 text-2xl font-black">Collections</h2>}</div>
       {selectedId && !loading && <p role="status" className="mb-4 text-sm">Collection not found in this view.</p>}
-      {creating && <form onSubmit={create} className="mb-6 grid gap-4 glass-panel border border-[#eeeeee]/25 bg-[#003339] p-5 sm:p-6"><label className="text-sm font-bold">Collection name<input autoFocus required maxLength={60} value={name} onChange={event => setName(event.target.value)} placeholder="e.g. Christmas movies" className="mt-2 block w-full rounded-md border border-[#eeeeee]/25 px-3 py-3 font-normal" /></label><label className="text-sm font-bold">Description <span className="font-normal text-[#eeeeee]/75">(optional)</span><textarea maxLength={200} value={description} onChange={event => setDescription(event.target.value)} placeholder="What makes this collection special?" className="mt-2 block min-h-20 w-full rounded-md border border-[#eeeeee]/25 px-3 py-3 font-normal" /></label><div><button disabled={busy} className="border border-[#eeeeee]/25 bg-[#003339] px-5 py-3 text-xs font-black text-[#eeeeee] disabled:opacity-50">{busy ? 'Creating…' : 'Create collection'}</button></div></form>}
-      {loading ? <p className="text-sm text-[#eeeeee]/75">Loading collections…</p> : visibleCollections.length ? <div className="grid max-w-[960px] grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">{visibleCollections.map(collection => { const items = collection.items.map(id => titles.find(item => item.id === id)).filter((item): item is Title => Boolean(item)); const cover = items.find(item => item.category === 'Film') ?? items[0]; return <button key={collection.id} onClick={() => updateUrl(collection.id)} className="group flex min-w-0 items-stretch overflow-hidden rounded-none glass-panel border border-[#eeeeee]/25 bg-[#003339] text-left hover:bg-[#003339]"><span aria-hidden="true" className="poster-slot relative h-16 w-16 shrink-0 overflow-hidden rounded-none">{cover && posterImages[cover.id] && <Artwork cover={posterImages[cover.id]} className="absolute inset-0 size-full" />}</span><span className="flex min-w-0 flex-1 flex-col justify-center px-3 py-2"><strong className="block break-words text-sm font-black text-[#ecffb6]">{collection.name}</strong>{collection.description && <span className="mt-1 block truncate text-xs text-[#eeeeee]/75">{collection.description}</span>}</span></button>})}</div> : !error && <div className="border border-dashed border-[#eeeeee]/25 p-8 text-sm text-[#eeeeee]/75">{mode === 'explore' ? (query.trim() ? 'No collections match your search.' : 'No collections to explore yet.') : 'No collections yet. Create the first one and start adding titles.'}</div>}
+      {creating && <form onSubmit={create} className="mb-6 grid gap-4 glass-panel rounded-2xl border border-[#eeeeee]/25 bg-[#003339] p-5 sm:p-6"><label className="text-sm font-bold">Collection name<input autoFocus required maxLength={60} value={name} onChange={event => setName(event.target.value)} placeholder="e.g. Christmas movies" className="mt-2 block w-full rounded-xl border border-[#eeeeee]/25 px-3 py-3 font-normal" /></label><div className="flex gap-3"><button disabled={busy} className="action-primary px-5 py-3 text-xs font-black disabled:opacity-50">{busy ? 'Creating…' : 'Create'}</button><button type="button" onClick={() => setCreating(false)} className="shelf-action px-5 py-3 text-xs font-bold">Cancel</button></div></form>}
+      {loading ? <p className="text-sm text-[#eeeeee]/75">Loading collections…</p> : <div className="grid max-w-[960px] grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+        {visibleCollections.map(collection => <button key={collection.id} type="button" onClick={() => updateUrl(collection.id)} className="glass-panel flex min-h-24 min-w-0 items-center justify-between gap-3 rounded-2xl border px-5 py-4 text-left"><strong className="min-w-0 break-words text-xl font-bold">{collection.name}</strong><Chevron /></button>)}
+        {mode === 'manage' && !creating && <button type="button" onClick={() => { setCreating(true); setError(''); }} className="flex min-h-24 items-center justify-between gap-3 rounded-2xl border border-dashed border-[#eeeeee]/40 px-5 py-4 text-left text-xl font-bold hover:border-[#cdf100]"><span>{'Create collection'}</span><span aria-hidden="true" className="text-4xl font-light leading-none text-[#cdf100]">+</span></button>}
+        {mode === 'explore' && visibleCollections.length === 0 && !error && <p className="col-span-full rounded-2xl border border-dashed border-[#eeeeee]/25 p-8 text-sm text-[#eeeeee]/75">{query.trim() ? 'No collections match your search.' : 'No collections to explore yet.'}</p>}
+      </div>}
     </>}
+    {pendingCollectionDeletion && <div role="dialog" aria-modal="true" aria-label="Remove collection" className="fixed inset-0 z-50 grid place-items-center bg-[#202020]/80 p-5"><div className="popup-surface w-full max-w-md rounded-2xl border border-[#eeeeee]/25 p-6 shadow-2xl"><h3 className="text-xl font-bold">Remove {pendingCollectionDeletion.name}?</h3><p className="mt-2 text-sm text-[#eeeeee]/75">This will remove the collection and its title list.</p><div className="mt-6 flex justify-end gap-3"><button type="button" onClick={() => setPendingCollectionDeletion(null)} className="shelf-action px-4 py-2 text-sm font-bold">Cancel</button><button type="button" disabled={busy} onClick={() => void removeCollection(pendingCollectionDeletion)} className="action-primary px-4 py-2 text-sm font-bold">Remove</button></div></div></div>}
     {!current && notice && <p role="status" className="mt-4 text-sm font-bold">{notice}</p>}
     {error && <p role="alert" className="mt-4 border border-[#cdf100]/55 bg-[#003339] p-4 text-sm text-[#eeeeee]">{error}</p>}
   </section>;

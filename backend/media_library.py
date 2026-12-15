@@ -1,5 +1,7 @@
 """Discover local source files and describe the prepared assets served to the player."""
 import hashlib
+import json
+import math
 import re
 from dataclasses import dataclass
 from os import fsencode
@@ -126,6 +128,33 @@ def hls_segments(playlist):
             duration = None
 
 
+def video_metadata(source, generation):
+    metadata = {}
+    sidecar = source.path.with_suffix('.metadata.json')
+    if not sidecar.is_symlink():
+        try:
+            data = json.loads(sidecar.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            data = None
+        if isinstance(data, dict):
+            year = data.get('year')
+            if type(year) is int and 1000 <= year <= 9999:
+                metadata['year'] = year
+            for key, limit in (('genre', 60), ('description', 2000)):
+                value = data.get(key)
+                if isinstance(value, str) and 0 < len(value.strip()) <= limit:
+                    metadata[key] = value.strip()
+    for profile in PROFILES['video']:
+        try:
+            duration = sum(seconds for seconds, _ in hls_segments(PROCESSED / generation / profile / 'index.m3u8'))
+        except (OSError, ValueError):
+            continue
+        if math.isfinite(duration) and duration > 0:
+            metadata['durationSeconds'] = round(duration, 2)
+            break
+    return metadata
+
+
 def compression_stats(source):
     directory = PROCESSED / source.generation()
     original_size = source.path.stat().st_size
@@ -178,20 +207,22 @@ def legacy_file(kind, quality):
 
 def variants(source, generation):
     base = f'/media/hls/{generation}'
+    bundle = PROCESSED / generation
     entries = {}
     for profile in PROFILES[source.kind]:
         filename = progressive_name(source.kind)
-        size = file_size(PROCESSED / generation / profile / filename)
+        size = file_size(bundle / profile / filename)
         if size is not None:
+            playlist = f'{profile}.m3u8' if (bundle / f'{profile}.m3u8').is_file() else f'{profile}/index.m3u8'
             entries[profile] = {
-                'playlist': f'{base}/{profile}/index.m3u8',
+                'playlist': f'{base}/{playlist}',
                 'file': f'{base}/{profile}/{filename}',
                 'bytes': size,
             }
     return entries
 
 
-def describe(source):
+def describe(source, include_metadata=False):
     try:
         generation = source.generation()
     except FileNotFoundError:
@@ -205,12 +236,16 @@ def describe(source):
         'adaptive': f'/media/hls/{generation}/master.m3u8'
         if (PROCESSED / generation / 'master.m3u8').is_file() else None,
     }
+    if source.kind == 'video' and (PROCESSED / generation / 'audio-1' / 'index.m3u8').is_file():
+        entry['alternateAudio'] = True
     if source.demo:
         entry['versions'] = {}
         for quality in LEGACY_FILES[source.kind]:
             size = file_size(legacy_file(source.kind, quality))
             entry['versions'][quality] = {'available': size is not None, 'bytes': size}
     else:
+        if include_metadata and source.kind == 'video':
+            entry.update(video_metadata(source, generation))
         tracks = [
             {'language': lang, 'label': label, 'url': f'/media/captions/{source.id}/{lang}.vtt'}
             for lang, label in (('en', 'English'), ('pt', 'Português')) if caption_file(source, lang)

@@ -4,6 +4,7 @@ import errno
 import filecmp
 import math
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -23,6 +24,11 @@ VIDEO_PROFILES = {
 }
 AUDIO_PROFILES = {'best': '128k', 'save-data': '48k'}
 SEGMENT_SECONDS = 6
+AUDIO_LANGUAGES = {
+    'eng': ('en', 'English'), 'por': ('pt', 'Português'), 'spa': ('es', 'Español'),
+    'fra': ('fr', 'Français'), 'fre': ('fr', 'Français'), 'deu': ('de', 'Deutsch'),
+    'ger': ('de', 'Deutsch'), 'ita': ('it', 'Italiano'),
+}
 
 
 def ffmpeg_executable():
@@ -75,7 +81,11 @@ def encode(ffmpeg, source, kind, profile, folder):
             '-b:a', AUDIO_PROFILES[profile], '-ac', '2', '-movflags', '+faststart', output)
 
     # Package the already compressed streams without encoding a second time.
-    run(ffmpeg, '-i', output, '-map', '0', '-c', 'copy',
+    package_hls(ffmpeg, output, folder, '-map', '0', '-c', 'copy')
+
+
+def package_hls(ffmpeg, source, folder, *options):
+    run(ffmpeg, '-i', source, *options,
         '-f', 'hls', '-hls_time', str(SEGMENT_SECONDS), '-hls_playlist_type', 'vod',
         '-hls_flags', 'independent_segments',
         '-hls_segment_filename', folder / 'segment_%03d.ts', folder / 'index.m3u8')
@@ -83,6 +93,41 @@ def encode(ffmpeg, source, kind, profile, folder):
 
 def peak_bandwidth(folder):
     return math.ceil(max(size * 8 / duration for duration, size in hls_segments(folder / 'index.m3u8')))
+
+
+def prepare_audio_group(ffmpeg, source, bundle):
+    probe = subprocess.run([ffmpeg, '-nostdin', '-hide_banner', '-i', source],
+                           capture_output=True, text=True, errors='replace')
+    languages = re.findall(r'^\s*Stream #0:\d+(?:\[[^\]]+\])?(?:\(([\w-]+)\))?: Audio:',
+                           probe.stderr, re.MULTILINE)
+    if len(languages) < 2:
+        return [], 0
+    renditions = []
+    labels = set()
+    extra_bandwidth = 0
+    for index, code in enumerate(languages):
+        language, name = AUDIO_LANGUAGES.get(code, (code.lower(), ''))
+        if not name or name in labels:
+            name = 'Original audio' if index == 0 else f'Track {index + 1}'
+            if language and language != 'und' and language.isascii():
+                name = f'{language.upper()} ({index + 1})'
+        labels.add(name)
+        default = 'YES' if index == 0 else 'NO'
+        rendition = f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="{name}",DEFAULT={default},AUTOSELECT=YES'
+        if re.fullmatch(r'[a-z]{2,3}(?:-[a-z0-9]{2,8})*', language) and language != 'und':
+            rendition += f',LANGUAGE="{language}"'
+        if index:
+            folder = bundle / f'audio-{index}'
+            folder.mkdir()
+            package_hls(ffmpeg, source, folder, '-map', f'0:a:{index}', '-c:a', 'aac', '-b:a', '128k', '-ac', '2')
+            extra_bandwidth = max(extra_bandwidth, peak_bandwidth(folder))
+            rendition += f',URI="{folder.name}/index.m3u8"'
+        renditions.append(rendition)
+    return renditions, extra_bandwidth
+
+
+def write_playlist(path, lines):
+    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
 def prepare(ffmpeg, source):
@@ -102,14 +147,20 @@ def prepare(ffmpeg, source):
             print(f'  Encoding {profile}...', flush=True)
             encode(ffmpeg, input_path, source.kind, profile, bundle / profile)
         if source.kind == 'video':
-            master = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-INDEPENDENT-SEGMENTS']
+            audio_group, extra_bandwidth = prepare_audio_group(ffmpeg, input_path, bundle)
+            header = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-INDEPENDENT-SEGMENTS', *audio_group]
+            master = header.copy()
             for profile, (width, height, *_rates) in reversed(VIDEO_PROFILES.items()):
-                bandwidth = peak_bandwidth(bundle / profile)
-                master.extend([
-                    f'#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{height}',
+                bandwidth = peak_bandwidth(bundle / profile) + extra_bandwidth
+                audio_attribute = ',AUDIO="audio"' if audio_group else ''
+                rendition = [
+                    f'#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{height}{audio_attribute}',
                     f'{profile}/index.m3u8',
-                ])
-            (bundle / 'master.m3u8').write_text('\n'.join(master) + '\n')
+                ]
+                master.extend(rendition)
+                if audio_group:
+                    write_playlist(bundle / f'{profile}.m3u8', [*header, *rendition])
+            write_playlist(bundle / 'master.m3u8', master)
         if source.generation() != generation:
             raise RuntimeError(f'{source.path.name} changed during preparation. Run the command again.')
         try:

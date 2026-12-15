@@ -1,6 +1,7 @@
 import Chevron from './Chevron';
+import CloseButton from './CloseButton';
 import ViewingActivity from './ViewingActivity';
-import { addActivity, parseActivity } from './activity';
+import { addActivity, parseActivity, recommendTitles } from './activity';
 import type { ActivityEntry } from './activity';
 import Switch from './Switch';
 import CollectionPrivacy from './CollectionPrivacy';
@@ -8,19 +9,24 @@ import MembershipPage, { planPrices } from './MembershipPage';
 import type { Plan } from './MembershipPage';
 import AddToCollection from './AddToCollection';
 import Discussion from './Discussion';
+import { formatTitleMetadata, type TitleMetadata } from './titleMetadata';
 import Collections from './Collections';
 import CompressionStats from './CompressionStats';
 import Artwork from './Artwork';
 import type { Cover } from './Artwork';
 import { useNoiseCaptionPrompt } from './useNoiseCaptionPrompt';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMediaPlayback } from './mediaPlayback';
 import type { CatalogEntry, ResumePosition } from './mediaPlayback';
 
 type VideoQuality = 'auto' | '720p' | '480p' | '360p';
 type Section = 'Home' | 'Movies' | 'Series' | 'My Library' | 'Explore collections';
 type AccountTab = 'Overview' | 'Membership' | 'Devices' | 'Privacy';
-type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'download' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume';
+type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'fullscreen' | 'fullscreen-exit' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume';
+
+type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitDisplayingFullscreen?: boolean };
+const PLAYER_IDLE_MS = 3000;
+const PLAYER_NOTICE_MS = 4000;
 
 const iconPaths: Record<IconName, React.ReactNode> = {
   bookmark: <path d="M6 4h12v17l-6-4-6 4V4Z" />,
@@ -29,7 +35,8 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   check: <path d="m5 12 4 4L19 6" />,
   close: <path d="m5 5 14 14M19 5 5 19" />,
   devices: <><rect x="3" y="4" width="14" height="11" rx="1" /><path d="M8 20h4M10 15v5M19 9h2v11h-6v-3" /></>,
-  download: <><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 20h16" /></>,
+  fullscreen: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />,
+  'fullscreen-exit': <path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   next: <><path d="m6 5 9 7-9 7V5Z" /><path d="M18 5v14" /></>,
   pause: <path d="M8 5v14M16 5v14" />,
@@ -54,7 +61,6 @@ const catalogueArtwork: Record<string, Cover> = {
   'vid-05': artwork('tears-of-steel'),
   'vid-06': artwork('daily-dweebs'),
   'vid-07': artwork('spring'),
-  'video-pattern': artwork('color-and-motion'),
 };
 
 const publisherLinks: Record<string, string> = {
@@ -68,16 +74,51 @@ const publisherLinks: Record<string, string> = {
 };
 
 const catalogueTitles = [
-  { id: 'vid-01', category: 'Film', title: 'Big Buck Bunny', length: 'Short film', year: '2008', genre: 'Animation', description: 'A gentle rabbit takes on three woodland troublemakers.', shade: 'from-zinc-200 to-zinc-950', progress: 38 },
-  { id: 'vid-02', category: 'Film', title: 'Sintel', length: 'Short film', year: '2010', genre: 'Fantasy', description: 'A young traveler searches for the dragon she once rescued.', shade: 'from-zinc-400 to-black', progress: 67 },
-  { id: 'vid-05', category: 'Film', title: 'Tears of Steel', length: 'Short film', year: '2012', genre: 'Sci-Fi', description: 'A team in a future Amsterdam sets out to stop an army of robots.', shade: 'from-zinc-300 to-zinc-800', progress: 14 },
-  { id: 'vid-07', category: 'Film', title: 'Spring', length: 'Short film', year: '2019', genre: 'Fantasy', description: 'A young shepherd and her dog encounter ancient spirits as winter comes to an end.', shade: 'from-zinc-200 to-zinc-800', progress: 29 },
-  { id: 'vid-03', category: 'Series', title: 'Caminandes', length: 'Animated series', year: '', genre: 'Animation', description: 'A llama named Koro finds that even simple errands can become adventures in Patagonia.', shade: 'from-zinc-100 to-zinc-700', progress: 22 },
-  { id: 'vid-04', category: 'Film', title: 'Coffee Run', length: 'Short film', year: '2020', genre: 'Animation', description: 'A young woman races through bittersweet memories of a past relationship.', shade: 'from-zinc-700 to-black', progress: 51 },
-  { id: 'vid-06', category: 'Film', title: 'The Daily Dweebs', length: 'Short film', year: '2017', genre: 'Comedy', description: 'A backyard filled with unruly animals turns an ordinary day into chaos.', shade: 'from-zinc-500 to-zinc-950', progress: 44 },
-  { id: 'video-pattern', category: 'Film', title: 'Color and Motion', length: '30 seconds', year: '', genre: 'Video', description: 'A geometric color pattern with a steady tone for comparing playback quality.', shade: 'from-zinc-300 to-zinc-900', progress: 0 },
-];
-type Title = (typeof catalogueTitles)[number] & {
+  {
+    id: 'vid-01', category: 'Film', title: 'Big Buck Bunny', runtimeMinutes: 10, year: '2008', genre: 'Animation',
+    description: 'A gentle rabbit takes on three forest bullies.',
+    synopsis: 'Big Buck Bunny wants nothing more than a quiet day among the butterflies. When Frankie the squirrel and his two friends turn their pranks on him and the other creatures in the forest, the usually gentle rabbit has had enough. He trades his peaceful routine for an elaborate plan to give the trio a taste of their own tricks.',
+    shade: 'from-zinc-200 to-zinc-950', progress: 38,
+  },
+  {
+    id: 'vid-02', category: 'Film', title: 'Sintel', runtimeMinutes: 15, year: '2010', genre: 'Fantasy',
+    synopsis: 'A young traveler named Sintel nurses an injured baby dragon back to health and calls him Scales. When a larger dragon carries him away, she sets out alone to find him. Her search takes her across harsh landscapes and deep into the mountains, where finding Scales will ask more of her than simply surviving the journey.',
+    shade: 'from-zinc-400 to-black', progress: 67,
+  },
+  {
+    id: 'vid-05', category: 'Film', title: 'Tears of Steel', runtimeMinutes: 12, year: '2012', genre: 'Sci-Fi',
+    synopsis: 'In a future Amsterdam threatened by robots, a small resistance team tries to stop the catastrophe by recreating a meeting from the past. The plan centers on a conversation between an aspiring astronaut and a robotics engineer, whose relationship may hold the key to the present crisis. The short pairs live action with computer generated robots and cityscapes.',
+    shade: 'from-zinc-300 to-zinc-800', progress: 14,
+  },
+  {
+    id: 'vid-07', category: 'Film', title: 'Spring', runtimeMinutes: 8, year: '2019', genre: 'Fantasy',
+    synopsis: 'A young shepherd and her dog venture into the mountains at the end of a long winter. There, she must face ancient spirits to bring the next season to the valley. With no dialogue, the film tells its story through the pair’s movements, the sounds of the landscape, and the first signs of the world waking up.',
+    shade: 'from-zinc-200 to-zinc-950', progress: 29,
+  },
+  {
+    id: 'vid-03', category: 'Series', title: 'Caminandes', runtimeMinutes: 2, year: '2013', genre: 'Animation',
+    synopsis: 'In Gran Dillama, Koro the llama spots something tasty on the other side of a fence. What should be a simple snack turns into a stubborn contest with the fence, and an armadillo offers an unexpected clue about the way through. The episode uses physical comedy and the wide Patagonian landscape to make a tiny problem feel enormous.',
+    shade: 'from-zinc-100 to-zinc-700', progress: 22,
+  },
+  {
+    id: 'vid-04', category: 'Film', title: 'Coffee Run', runtimeMinutes: 3, year: '2020', genre: 'Animation',
+    synopsis: 'A cup of coffee sends a young woman racing through memories of a relationship. Each new setting brings up a different part of their time together, from small shared pleasures to difficult moments. The short borrows the movement of a side-scrolling game to keep her running even as the places and emotions around her change.',
+    shade: 'from-zinc-700 to-black', progress: 51,
+  },
+  {
+    id: 'vid-06', category: 'Film', title: 'The Daily Dweebs', runtimeMinutes: 1, year: '2017', genre: 'Comedy',
+    synopsis: 'Dixey is a pet dog in a tidy 1950s American suburb, where an ordinary moment can turn into a big drama. The pilot follows his quick changes of mood as curiosity and excitement take over. Lively expressions and precisely timed physical gags tell the story in just over a minute.',
+    shade: 'from-zinc-500 to-zinc-950', progress: 44,
+  },
+] satisfies Title[];
+type Title = TitleMetadata & {
+  id: string;
+  title: string;
+  category: 'Film' | 'Series';
+  description?: string;
+  synopsis: string;
+  shade: string;
+  progress: number;
   episodes?: number;
 };
 
@@ -86,9 +127,17 @@ const genresBySection: Partial<Record<Section, string[]>> = {
   Series: ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Kids', 'Mystery', 'Reality', 'Romance', 'Sci-Fi', 'Thriller'],
 };
 
-const headerControl = 'header-control glass-panel h-10 rounded-full text-[#eeeeee] focus-within:ring-2 focus-within:ring-[#cdf100] focus-within:ring-offset-2';
+const pillControl = 'pill-control h-10 rounded-full border border-[#eeeeee]/30 bg-transparent text-[#eeeeee]';
+const recommendationShelf = 'Recommended for you';
 
 const formatTime = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+
+const spokenTime = (ms: number) => {
+  const minutes = Math.floor(ms / 60_000);
+  const seconds = Math.floor(ms / 1000) % 60;
+  const secondsText = `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+  return minutes ? `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ${secondsText}` : secondsText;
+};
 
 export default function App() {
   const [section, setSection] = useState<Section>(() => { const params = new URLSearchParams(window.location.search); return params.has('explore') ? 'Explore collections' : params.has('collection') ? 'My Library' : 'Home'; });
@@ -99,6 +148,8 @@ export default function App() {
     return () => window.removeEventListener('scroll', updateNavigation);
   }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileDialog = useRef<HTMLDialogElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const [collectionOpen, setCollectionOpen] = useState(() => new URLSearchParams(window.location.search).has('collection'));
   const [query, setQuery] = useState('');
   const [genreFilter, setGenreFilter] = useState('All genres');
@@ -130,18 +181,19 @@ export default function App() {
     } catch { /* Continue with the prototype's initial saved titles. */ }
     return ['vid-03'];
   });
+  const [watchPositions, setWatchPositions] = useState<Record<string, { time: number; duration: number }>>(() => {
+    try { return JSON.parse(localStorage.getItem('watch-positions') || '{}'); } catch { return {}; }
+  });
   const [activity, setActivity] = useState<ActivityEntry[]>(() => {
     try { return parseActivity(localStorage.getItem('viewing-activity')); } catch { return []; }
   });
-  const [downloads, setDownloads] = useState<string[]>(['vid-03']);
   const [twoStep, setTwoStep] = useState(false);
-  const [wifiDownloads, setWifiDownloads] = useState(true);
   const [autoplay, setAutoplay] = useState(true);
   const [marketing, setMarketing] = useState(false);
   const [activeDevices, setActiveDevices] = useState([
     { id: 1, name: 'Chrome on Mac', detail: 'Current device · Lisbon, PT', current: true },
     { id: 2, name: 'Living room TV', detail: 'Last active 2 hours ago', current: false },
-    { id: 3, name: 'Mia’s tablet', detail: 'Downloaded 3 titles', current: false },
+    { id: 3, name: 'Mia’s tablet', detail: 'Last active yesterday', current: false },
   ]);
   const [listView, setListView] = useState('');
   const [profiles, setProfiles] = useState<{ id: number; name: string; child: boolean }[]>(() => {
@@ -211,7 +263,6 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(75);
-  const [position, setPosition] = useState(0);
   const [mediaTime, setMediaTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState(0);
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
@@ -221,22 +272,30 @@ export default function App() {
   const [activeVideoHeight, setActiveVideoHeight] = useState(0);
   const [captionSize, setCaptionSize] = useState('Medium');
   const [qualityNotice, setQualityNotice] = useState('');
-  const [captions, setCaptions] = useState(false);
   const [autoCaptions, setAutoCaptions] = useState(false);
   const [captionError, setCaptionError] = useState<string | null>(null);
-  const [captionLanguage, setCaptionLanguage] = useState('en');
+  const [captionLanguage, setCaptionLanguage] = useState('none');
   const [activeCaption, setActiveCaption] = useState('');
   const captionTrackRef = useRef<HTMLTrackElement | null>(null);
-  const playerFullscreenRef = useRef(false);
+  const [playerFullscreen, setPlayerFullscreen] = useState(false);
+  const [playerChromeVisible, setPlayerChromeVisible] = useState(true);
+  const playerChromeTimeout = useRef<number | undefined>(undefined);
+  const keyboardUsingPlayer = useRef(false);
+  const playerSurface = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const playerDialog = useRef<HTMLDialogElement>(null);
+  const episodeDialog = useRef<HTMLDialogElement>(null);
   const activeMedia = () => videoRef.current;
   const resumeRef = useRef<ResumePosition | null>(null);
   const bunny = catalog?.find(entry => !entry.demo && entry.kind === 'video' && entry.title.toLowerCase() === 'big buck bunny');
   const content = useMemo<Title[]>(() => [
     ...catalogueTitles,
-    ...(catalog ?? []).filter(entry => entry.kind === 'video' && !entry.demo && entry.id !== bunny?.id).map(entry => ({
-      id: entry.id, title: entry.title, category: 'Film', genre: 'Video',
-      length: '', year: '', description: 'From the media server.',
+    ...(catalog ?? []).filter(entry => entry.kind === 'video' && !entry.demo && entry.id !== bunny?.id).map<Title>(entry => ({
+      id: entry.id, title: entry.title, category: 'Film',
+      year: entry.year == null ? '' : String(entry.year),
+      genre: entry.genre ?? '',
+      runtimeMinutes: entry.durationSeconds == null ? undefined : entry.durationSeconds / 60,
+      synopsis: entry.description ?? 'A synopsis has not been added for this movie yet.',
       shade: 'from-zinc-300 to-zinc-900', progress: 0,
     })),
   ], [catalog, bunny?.id]);
@@ -259,6 +318,10 @@ export default function App() {
   }, [activity]);
 
   useEffect(() => {
+    try { localStorage.setItem('watch-positions', JSON.stringify(watchPositions)); } catch { /* Storage may be unavailable. */ }
+  }, [watchPositions]);
+
+  useEffect(() => {
     try { localStorage.setItem('saved-library', JSON.stringify(library)); } catch { /* Storage may be unavailable. */ }
   }, [library]);
 
@@ -277,14 +340,19 @@ export default function App() {
     }
   }, [section]);
 
-  const sectionItems = content.filter((item) =>
+  const watchedContent = useMemo(() => content.map(item => {
+    const position = watchPositions[item.id];
+    return { ...item, progress: position?.duration ? Math.round(position.time / position.duration * 100) : 0 };
+  }), [content, watchPositions]);
+  const rankedRecommendations = useMemo(() => recommendTitles(watchedContent, activity), [watchedContent, activity]);
+  const sectionItems = watchedContent.filter((item) =>
     section === 'Home' ||
     (section === 'Movies' && item.category === 'Film') ||
     (section === 'Series' && item.category === 'Series') ||
     (section === 'My Library' && library.includes(item.id))
   );
   const genreOptions = ['All genres', ...Array.from(new Set([...(genresBySection[section] ?? []), ...sectionItems.map((item) => item.genre)])).sort()];
-  const available = sectionItems.filter((item) => {
+  const available = watchedContent.filter((item) => {
     const matchesSection =
       section === 'Home' ||
       (section === 'Movies' && item.category === 'Film') ||
@@ -293,21 +361,23 @@ export default function App() {
     const matchesGenre = genreFilter === 'All genres' || item.genre === genreFilter;
     return matchesSection && matchesGenre && item.title.toLowerCase().includes(query.toLowerCase());
   });
+  const availableIds = new Set(available.map(item => item.id));
+  const recommendations = rankedRecommendations.filter(item => availableIds.has(item.id));
   const isLocalTitle = selected.id.startsWith('local-');
   const mediaEntry = selected.id === 'vid-01' && bunny ? bunny : catalog?.find(entry =>
     isLocalTitle ? entry.id === selected.id : entry.demo && entry.kind === 'video');
-  const captionTracks = selected.id === 'video-pattern'
-    ? [{ language: 'en', label: 'English', url: '/captions/color-and-motion.vtt' }]
-    : mediaEntry?.captionTracks?.length ? mediaEntry.captionTracks
+  const captionTracks = mediaEntry?.captionTracks?.length ? mediaEntry.captionTracks
     : mediaEntry?.captions ? [{ language: 'en', label: 'English', url: mediaEntry.captions }] : [];
   const selectedCaption = captionTracks.find(track => track.language === captionLanguage) ?? captionTracks[0];
+  const subtitlesOff = captionLanguage === 'none';
   const captionSource = selectedCaption?.url;
-  const hasCaptions = Boolean(captionSource && captionError !== captionSource);
-  const captionsVisible = captions && hasCaptions;
+  const hasCaptions = captionTracks.some(track => track.url !== captionError);
+  const captionsVisible = !subtitlesOff && Boolean(captionSource && captionSource !== captionError);
   const noise = useNoiseCaptionPrompt(playerOpen && hasCaptions ? selected.id : null, autoCaptions, playing && !captionsVisible);
 
   useEffect(() => {
     const track = captionTrackRef.current?.track;
+    const video = videoRef.current as FullscreenVideo | null;
     setActiveCaption('');
     if (!track) return;
     const updateCaption = () => {
@@ -315,10 +385,19 @@ export default function App() {
         ? Array.from(track.activeCues ?? []).map(cue => (cue as VTTCue).text).join('\n')
         : '');
     };
+    const updateCaptionMode = () => {
+      track.mode = captionsVisible ? video?.webkitDisplayingFullscreen ? 'showing' : 'hidden' : 'disabled';
+    };
     track.addEventListener('cuechange', updateCaption);
-    track.mode = captionsVisible ? 'hidden' : 'disabled';
+    video?.addEventListener('webkitbeginfullscreen', updateCaptionMode);
+    video?.addEventListener('webkitendfullscreen', updateCaptionMode);
+    updateCaptionMode();
     updateCaption();
-    return () => { track.removeEventListener('cuechange', updateCaption); };
+    return () => {
+      track.removeEventListener('cuechange', updateCaption);
+      video?.removeEventListener('webkitbeginfullscreen', updateCaptionMode);
+      video?.removeEventListener('webkitendfullscreen', updateCaptionMode);
+    };
   }, [captionsVisible, captionSource, playerOpen]);
 
   const adaptive = videoQuality === 'auto' ? mediaEntry?.adaptive : null;
@@ -330,8 +409,8 @@ export default function App() {
   const activeProfile = adaptive && activeVideoHeight ? `${activeVideoHeight}p` : profile;
   const selectedBytes = mediaEntry?.renditions?.[activeProfile]?.bytes ?? mediaEntry?.versions?.[legacyQuality]?.bytes;
   const ready = playerOpen && catalog !== null;
-  useMediaPlayback(videoRef, ready ? playlist : null,
-    ready ? file : null, resumeRef, setQualityNotice, setPlaying);
+  const { audioTracks, audioTrack, selectAudioTrack } = useMediaPlayback(videoRef, ready ? playlist : null,
+    ready ? file : null, resumeRef, setQualityNotice, setPlaying, selected.id, Boolean(mediaEntry?.alternateAudio));
 
   useEffect(() => {
     const request = new AbortController();
@@ -357,20 +436,23 @@ export default function App() {
     const previous = activeMedia();
     setSelected(item);
     if (item.episodes) setSelectedEpisode(episode);
-    setEpisodePicker(null);
+    closeEpisodePicker();
     setPlayerOpen(true);
     setPlaying(Boolean(playerOpen && sameSource && previous && !previous.paused));
     setSettingsOpen(false);
     setAccessibilityOpen(false);
-    setPosition(0);
     setMediaTime(0);
     if (!playerOpen || !sameSource) {
       setMediaDuration(0);
       setActiveVideoHeight(0);
     }
     resumeRef.current = null;
+    if (!playerOpen || !sameSource) {
+      const saved = watchPositions[item.id];
+      if (saved && saved.time > 0 && saved.time < saved.duration - 10) resumeRef.current = { time: saved.time, playing: true };
+    }
     setQualityNotice('');
-    setCaptions(false);
+    setCaptionLanguage('none');
     setCaptionError(null);
     if (playerOpen && previous && sameSource) {
       previous.currentTime = 0;
@@ -379,11 +461,95 @@ export default function App() {
 
   };
 
+  useEffect(() => {
+    const dialog = playerDialog.current;
+    if (playerOpen && dialog && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.focus();
+    }
+  }, [playerOpen]);
+
+  useEffect(() => {
+    const dialog = episodeDialog.current;
+    if (episodePicker && dialog && !dialog.open) dialog.showModal();
+  }, [episodePicker]);
+
+  const closeEpisodePicker = () => {
+    episodeDialog.current?.close();
+    setEpisodePicker(null);
+  };
+
+  const activePlayerPanel = settingsOpen ? 'playback-settings' : accessibilityOpen ? 'subtitle-settings' : null;
+
+  const revealPlayerChrome = useCallback(() => {
+    window.clearTimeout(playerChromeTimeout.current);
+    setPlayerChromeVisible(true);
+    if (!playerOpen || !playing || activePlayerPanel || episodePicker) return;
+    playerChromeTimeout.current = window.setTimeout(() => {
+      if (keyboardUsingPlayer.current && playerDialog.current?.contains(document.activeElement) &&
+          document.activeElement?.matches(':focus-visible')) return;
+      setPlayerChromeVisible(false);
+    }, PLAYER_IDLE_MS);
+  }, [playerOpen, playing, activePlayerPanel, episodePicker]);
+
+  useEffect(() => {
+    revealPlayerChrome();
+    return () => window.clearTimeout(playerChromeTimeout.current);
+  }, [revealPlayerChrome]);
+
+  useEffect(() => {
+    if (!playerOpen || !qualityNotice) return;
+    const timer = window.setTimeout(() => setQualityNotice(''), PLAYER_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [playerOpen, qualityNotice]);
+
+  useEffect(() => {
+    if (!playerOpen) return;
+    const updateFullscreen = () => setPlayerFullscreen(document.fullscreenElement === playerSurface.current);
+    document.addEventListener('fullscreenchange', updateFullscreen);
+    return () => document.removeEventListener('fullscreenchange', updateFullscreen);
+  }, [playerOpen]);
+
+  const togglePlayerFullscreen = async () => {
+    const surface = playerSurface.current;
+    if (!surface) return;
+    const video = videoRef.current as FullscreenVideo | null;
+    revealPlayerChrome();
+    try {
+      if (document.fullscreenElement === surface) await document.exitFullscreen();
+      else if (document.fullscreenEnabled && surface.requestFullscreen) await surface.requestFullscreen();
+      else if (video?.webkitEnterFullscreen) video.webkitEnterFullscreen();
+      else setQualityNotice('Fullscreen is unavailable in this browser window.');
+    } catch {
+      setQualityNotice('Fullscreen could not open in this browser window.');
+    }
+  };
+
+  const revealWithPointer = () => {
+    keyboardUsingPlayer.current = false;
+    revealPlayerChrome();
+  };
+
+  useEffect(() => {
+    if (activePlayerPanel) {
+      playerDialog.current?.querySelector<HTMLButtonElement>(`#${activePlayerPanel} button`)?.focus();
+    }
+  }, [activePlayerPanel]);
+
+  const closePlayerPanel = () => {
+    if (!activePlayerPanel) return;
+    setSettingsOpen(false);
+    setAccessibilityOpen(false);
+    playerDialog.current?.querySelector<HTMLButtonElement>(`#${activePlayerPanel}-toggle`)?.focus();
+  };
+
   const closePlayer = () => {
-    if (playerFullscreenRef.current && document.fullscreenElement) {
+    if (document.fullscreenElement === playerSurface.current && playerSurface.current) {
       void document.exitFullscreen().catch(() => {});
     }
-    playerFullscreenRef.current = false;
+    playerDialog.current?.close();
+    keyboardUsingPlayer.current = false;
+    setPlayerFullscreen(false);
     setPlayerOpen(false);
     setPlaying(false);
     setSettingsOpen(false);
@@ -425,7 +591,15 @@ export default function App() {
 
   const updateMediaTime = (media: HTMLMediaElement) => {
     setMediaTime(media.currentTime * 1000);
-    setPosition(media.duration ? media.currentTime / media.duration * 100 : 0);
+    if (Number.isFinite(media.duration) && media.duration > 0) {
+      const time = media.currentTime;
+      const duration = media.duration;
+      setWatchPositions(current => {
+        const previous = current[selected.id];
+        if (previous && Math.abs(previous.time - time) < 1 && previous.duration === duration) return current;
+        return { ...current, [selected.id]: { time, duration } };
+      });
+    }
   };
 
   const updateMediaDuration = (media: HTMLMediaElement) => {
@@ -436,7 +610,6 @@ export default function App() {
     if (!selected.episodes || selectedEpisode >= selected.episodes) return;
     const next = selectedEpisode + 1;
     setSelectedEpisode(next);
-    setPosition(0);
     setPlaying(true);
     setQualityNotice(`Episode ${next} is now playing.`);
     const media = activeMedia();
@@ -462,9 +635,11 @@ export default function App() {
 
   const seekPlayback = (event: React.ChangeEvent<HTMLInputElement>) => {
     const next = Number(event.currentTarget.value);
-    setPosition(next);
     const media = activeMedia();
-    if (media && Number.isFinite(media.duration)) media.currentTime = next / 100 * media.duration;
+    if (media && Number.isFinite(media.duration)) {
+      media.currentTime = Math.min(next, media.duration);
+      setMediaTime(media.currentTime * 1000);
+    }
   };
 
   const skipPlayback = (seconds: number) => {
@@ -488,16 +663,20 @@ export default function App() {
     if (media) { media.volume = next / 100; media.muted = next === 0; }
   };
 
-  const toggleCaptions = () => {
-    if (!hasCaptions) return;
+  const changeSubtitleLanguage = (language: string) => {
+    setCaptionError(null);
+    setCaptionLanguage(language);
     noise.dismiss();
-    setCaptions(!captions);
   };
 
-  const toggleLibrary = (id: string) => {
-    const item = content.find(title => title.id === id);
-    if (item) setCollectionPrompt(item);
-    setLibrary((current) => current.includes(id) ? current : [...current, id]);
+  const enableSubtitles = () => {
+    const track = captionTracks.find(item => item.url !== captionError);
+    if (track) changeSubtitleLanguage(track.language);
+  };
+
+  const toggleCaptions = () => {
+    if (captionsVisible) changeSubtitleLanguage('none');
+    else enableSubtitles();
   };
 
   const openLibraryView = (explore: boolean) => {
@@ -513,49 +692,52 @@ export default function App() {
     setSection(explore ? 'Explore collections' : 'My Library');
   };
 
-  const toggleDownload = (id: string) => {
-    setDownloads((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
-  };
-
   const openDetails = (item: Title) => {
     setDetail(item);
     setSelectedEpisode(1);
   };
 
-  const renderCard = (item: Title, showProgress = false, horizontal = false) => (
-    <article key={item.id} className={`group w-[calc((100vw-60px)/2)] max-w-[190px] shrink-0 ${horizontal ? 'snap-start' : ''}`}>
+  const renderCard = (item: Title, showProgress = false, horizontal = false, CardHeading: 'h2' | 'h3' = 'h3') => (
+    <article key={item.id} className={`group relative w-[calc((100vw-60px)/2)] max-w-[190px] shrink-0 ${horizontal ? 'snap-start' : ''}`}>
       <div className="poster-slot relative aspect-square overflow-hidden rounded-xl">
-        <button onClick={() => openDetails(item)} className="absolute inset-0 w-full overflow-hidden rounded-none text-left" aria-label={`View ${item.title}`}>
-          {posterImages[item.id] ? <Artwork cover={posterImages[item.id]} className="absolute inset-0 size-full transition-transform duration-500 group-hover:scale-105" /> : <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-[#eeeeee]/50"><Icon name="play" size={42} /></span>}
-        </button>
-        {showProgress && <div className="absolute inset-x-0 bottom-0 h-1 bg-[#202020]/20"><div className="h-full bg-[#cdf100]" style={{ width: `${item.progress}%` }} /></div>}
+        {posterImages[item.id] ? <Artwork cover={posterImages[item.id]} className="absolute inset-0 size-full transition-transform duration-500 group-hover:scale-105" /> : <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-[#eeeeee]/50"><Icon name="play" size={42} /></span>}
+        {showProgress && <div className="absolute inset-x-0 bottom-0 h-1 overflow-hidden rounded-full bg-[#202020]/20"><div className="h-full rounded-full bg-[#cdf100]" style={{ width: `${item.progress}%` }} /></div>}
       </div>
-      <button onClick={() => openDetails(item)} className="mt-3 block w-full text-left"><h3 className="truncate font-bold tracking-tight">{item.title}</h3><p className="mt-1 truncate text-xs text-[#eeeeee]/75">{[item.year, item.genre, item.length].filter(Boolean).join(' · ')}</p></button>
+      <CardHeading className="mt-3 font-bold tracking-tight"><button onClick={() => openDetails(item)} aria-label={`View ${item.title}`} className="block w-full truncate rounded-xl text-left before:absolute before:inset-0 before:rounded-xl focus-visible:before:ring-2 focus-visible:before:ring-[#cdf100]">{item.title}</button></CardHeading>
+      <p className="mt-1 text-xs text-[#eeeeee]/75">{formatTitleMetadata(item)}</p>
     </article>
   );
 
-  const renderShelf = (title: string, items: Title[], showProgress = false, horizontal = false) => (
-    <section className="mb-14">
-      <div className="mb-5 flex items-center justify-between">
-        <h2 className="text-2xl font-black tracking-[-0.04em]">{title}</h2>
-        <button onClick={() => setListView(title)} className="px-3 py-2 text-xs font-bold text-[#eeeeee]/75 hover:bg-[#003339] hover:text-[#eeeeee]">See all</button>
-      </div>
-      <div className={horizontal ? 'flex snap-x snap-mandatory gap-5 overflow-x-auto overscroll-x-contain pb-4' : 'flex flex-wrap gap-5'}>
-        {(horizontal ? items : items.slice(0, 4)).map((item) => renderCard(item, showProgress, horizontal))}
-      </div>
-    </section>
-  );
+  const renderShelf = (title: string, items: Title[], showProgress = false, horizontal = false) => {
+    const ShelfHeading = section === 'Home' && query ? 'h1' : 'h2';
+    return (
+      <section className="mb-14">
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <ShelfHeading className={ShelfHeading === 'h1' ? 'text-4xl font-black' : 'text-2xl font-black tracking-[-0.04em]'}>{title}</ShelfHeading>
+          {items.length > 0 && <button onClick={() => setListView(title)} className="shelf-action inline-flex shrink-0 items-center gap-1.5 px-3 py-2 text-base font-bold">
+            See all <Chevron className="h-5 w-4 text-2xl" />
+          </button>}
+        </div>
+        {items.length ? (
+          <div className={horizontal ? 'flex snap-x snap-mandatory gap-5 overflow-x-auto overscroll-x-contain pb-4 pt-2' : 'flex flex-wrap gap-5'}>
+            {(horizontal ? items : items.slice(0, 4)).map((item) => renderCard(item, showProgress, horizontal, ShelfHeading === 'h1' ? 'h2' : 'h3'))}
+          </div>
+        ) : <p className="text-sm text-[#eeeeee]/75">{query ? 'No matching titles.' : 'No titles yet.'}</p>}
+      </section>
+    );
+  };
 
   useEffect(() => {
     if (!playerOpen) return;
     const handleKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || episodePicker) return;
       const key = event.key.toLowerCase();
       if (key === 'arrowleft' || key === 'arrowright') {
         event.preventDefault();
         skipPlayback(key === 'arrowleft' ? -10 : 10);
-      } else if (key === ' ') {
+      } else if (key === ' ' && !target.closest('button, a, summary')) {
         event.preventDefault();
         togglePlayback();
       } else if (key === 'm') {
@@ -570,11 +752,42 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [playerOpen, playing, muted, captions, hasCaptions, selected, selectedEpisode]);
+  }, [playerOpen, playing, muted, captionLanguage, captionError, captionSource, hasCaptions, selected, selectedEpisode, episodePicker]);
+
+  const viewKey = detail?.id ?? (accountOpen ? (accountTab === 'Membership' ? 'membership' : 'account') : listView || section);
+  const previousView = useRef(viewKey);
+  useEffect(() => {
+    if (previousView.current === viewKey) return;
+    previousView.current = viewKey;
+    const heading = mainRef.current?.querySelector<HTMLHeadingElement>('h1:not(.sr-only)');
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    } else {
+      mainRef.current?.focus();
+    }
+  }, [viewKey]);
+
+  const closeMobileMenu = () => {
+    mobileDialog.current?.close();
+    setMobileMenuOpen(false);
+  };
+
+  useEffect(() => {
+    const dialog = mobileDialog.current;
+    if (!mobileMenuOpen || !dialog) return;
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector<HTMLButtonElement>('.close-button')?.focus();
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    const onResize = () => { if (desktop.matches) closeMobileMenu(); };
+    desktop.addEventListener('change', onResize);
+    return () => desktop.removeEventListener('change', onResize);
+  }, [mobileMenuOpen]);
 
   return (
     <div className="app-shell min-h-screen bg-[#202020] text-[#eeeeee]">
-      <header className={`${section === 'Home' && !query && !accountOpen && !detail && !listView ? 'hero-nav' : ''} ${navScrolled ? 'nav-scrolled' : 'nav-at-top'} fixed inset-x-0 top-0 z-40 border-0 text-[#eeeeee]`}>
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-md focus:bg-[#003339] focus:px-4 focus:py-3 focus:text-[#eeeeee]">Skip to main content</a>
+      <header className={`${navScrolled ? 'nav-scrolled' : 'nav-at-top'} fixed inset-x-0 top-0 z-40 border-0 text-[#eeeeee]`}>
         <div className="mx-auto flex h-[72px] max-w-[1320px] items-center gap-2 px-5 sm:px-8 lg:gap-8">
           <a
             href="/"
@@ -591,7 +804,7 @@ export default function App() {
             className="brand-link flex shrink-0 items-center gap-2.5 lg:mr-2"
             aria-label="Floppy home"
           >
-            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="h-8 w-auto object-contain" width={28} height={32} />
+            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="h-7 w-auto object-contain" width={24} height={28} />
             <img src={`${import.meta.env.BASE_URL}FLOPPY.png`} alt="" className="brand-wordmark h-[19px] w-auto object-contain" width={82} height={19} />
           </a>
           <nav className="hidden h-full items-center gap-2 lg:flex" aria-label="Primary navigation">
@@ -599,26 +812,26 @@ export default function App() {
               <button key={item} onClick={() => { if (section !== item) { const url = new URL(window.location.href); url.searchParams.delete('collection'); url.searchParams.delete('explore'); window.history.replaceState(null, '', url); } setSection(item); setQuery(''); setGenreFilter('All genres'); setDetail(null); setAccountOpen(false); setListView(''); }} aria-current={(section === item || item === 'My Library' && section === 'Explore collections') && !accountOpen ? 'page' : undefined} className="px-3 py-2 text-sm font-bold text-[#eeeeee] hover:text-[#cdf100]"><span>{item}</span></button>
             ))}
           </nav>
-          <label className={`${headerControl} ml-auto hidden w-full max-w-[220px] items-center gap-2 px-4 lg:flex`}>
+          <label className={`${pillControl} ml-auto hidden w-full max-w-[220px] items-center gap-2 px-4 lg:flex`}>
             <Icon name="search" size={17} />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} />
+            <input type="search" aria-label={section === 'Explore collections' ? 'Search collections' : 'Search titles'} value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} />
           </label>
-          <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className={`${mobileMenuOpen ? 'hidden' : 'grid'} ml-auto size-10 place-items-center rounded-none text-[#eeeeee] hover:text-[#cdf100] lg:hidden`} aria-expanded={mobileMenuOpen} aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}><Icon name={mobileMenuOpen ? 'close' : 'menu'} size={22} /></button>
-          <button onClick={() => { setAccountOpen(true); setAccountTab('Overview'); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`${headerControl} w-10 shrink-0 place-items-center text-xs font-black hover:text-[#cdf100] ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'}`} aria-label="Account settings">{profilePictures[1] ? <img src={profilePictures[1]} alt="" className="size-7 rounded-full object-cover" /> : 'A'}</button>
+          <button onClick={() => setMobileMenuOpen(true)} className="ml-auto grid size-10 place-items-center rounded-xl text-[#eeeeee] hover:text-[#cdf100] lg:hidden" aria-expanded={mobileMenuOpen} aria-controls={mobileMenuOpen ? 'mobile-navigation' : undefined} aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}><Icon name={mobileMenuOpen ? 'close' : 'menu'} size={22} /></button>
+          <button onClick={() => { setAccountOpen(true); setAccountTab('Overview'); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`${pillControl} w-10 shrink-0 place-items-center text-xs font-black hover:text-[#cdf100] ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'}`} aria-label="Account settings">{profilePictures[1] ? <img src={profilePictures[1]} alt="" className="size-7 rounded-full object-cover" /> : 'A'}</button>
         </div>
         {mobileMenuOpen && (
-          <div className="mobile-menu absolute inset-x-0 top-0 z-50 h-dvh overflow-y-auto bg-[#202020] px-7 pb-10 pt-5 shadow-2xl sm:px-10 lg:hidden">
-            <div className="flex items-center gap-3"><label className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-[#eeeeee]/25 bg-[#003339] px-4 py-3 text-[#eeeeee]"><Icon name="search" size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') setMobileMenuOpen(false); }} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} /></label><button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation" className="grid size-11 shrink-0 place-items-center rounded-full border border-[#eeeeee]/25 bg-[#003339]"><Icon name="close" size={20} /></button></div>
-            <nav className="mt-8 grid" aria-label="Mobile navigation">
+          <dialog ref={mobileDialog} id="mobile-navigation" aria-label="Site menu" onCancel={event => { event.preventDefault(); closeMobileMenu(); }} className="mobile-menu fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] text-[#eeeeee] sm:px-10 lg:hidden">
+            <div className="flex items-center gap-3"><label className={`${pillControl} flex min-w-0 flex-1 items-center gap-2 px-4`}><Icon name="search" size={19} /><input type="search" aria-label={section === 'Explore collections' ? 'Search collections' : 'Search titles'} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') closeMobileMenu(); }} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} /></label><CloseButton label="Close navigation" onClick={closeMobileMenu} /></div>
+            <nav className="mt-8 grid justify-items-start gap-1" aria-label="Mobile navigation">
               {(['Home', 'Movies', 'Series', 'My Library'] as Section[]).map((item) => (
-                <button key={item} onClick={() => { if (section !== item) { const url = new URL(window.location.href); url.searchParams.delete('collection'); url.searchParams.delete('explore'); window.history.replaceState(null, '', url); } setSection(item); setQuery(''); setGenreFilter('All genres'); setDetail(null); setAccountOpen(false); setListView(''); setMobileMenuOpen(false); }} className={`flex items-center rounded-none border-b border-[#eeeeee]/20 py-5 text-left text-xl font-semibold hover:text-[#cdf100] ${(section === item || item === 'My Library' && section === 'Explore collections') && !accountOpen ? 'text-[#cdf100]' : 'text-[#eeeeee]'}`}><span>{item}</span></button>
+                <button key={item} onClick={() => { if (section !== item) { const url = new URL(window.location.href); url.searchParams.delete('collection'); url.searchParams.delete('explore'); window.history.replaceState(null, '', url); } setSection(item); setQuery(''); setGenreFilter('All genres'); setDetail(null); setAccountOpen(false); setListView(''); closeMobileMenu(); }} aria-current={(section === item || item === 'My Library' && section === 'Explore collections') && !accountOpen ? 'page' : undefined} className="min-h-11 py-3 text-left text-xl font-semibold text-[#eeeeee]"><span>{item}</span></button>
               ))}
             </nav>
-          </div>
+          </dialog>
         )}
       </header>
 
-      <main className={section === 'Home' && !query && !accountOpen && !detail && !listView ? '' : 'pt-[72px]'}>
+      <main ref={mainRef} id="main-content" tabIndex={-1} className={section === 'Home' && !query && !accountOpen && !detail && !listView ? '' : 'pt-[72px]'}>
         {accountOpen ? (accountTab === 'Membership' ? <MembershipPage plan={plan} onSelect={setPlan} onBack={() => setAccountTab('Overview')} /> : (
           <section className="account-page mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
             <div className="mb-8 sm:mb-10"><h1 className="text-4xl font-black tracking-[-0.05em]">Account settings</h1></div>
@@ -636,7 +849,7 @@ export default function App() {
                   </dl>
                 </div>
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339]">
-                  <div className="flex items-center justify-between border-b border-[#eeeeee]/25 p-5"><div><h2 className="text-xl font-black">Your family</h2><p className="mt-1 text-xs leading-5 text-[#eeeeee]/75">Manage your family profiles.</p></div>{profiles.length < 5 && <button onClick={() => setProfiles((current) => [...current, { id: Date.now(), name: `Profile ${current.length + 1}`, child: false }])} className="border border-[#eeeeee]/25 bg-[#003339] px-4 py-2 text-xs font-bold text-[#eeeeee] hover:bg-[#003339] hover:text-[#eeeeee]">Add profile</button>}</div>
+                  <div className="flex items-center justify-between border-b border-[#eeeeee]/25 p-5"><div><h2 className="text-xl font-black">Your family</h2><p className="mt-1 text-xs leading-5 text-[#eeeeee]/75">Manage your family profiles.</p></div>{profiles.length < 5 && <button onClick={() => setProfiles((current) => [...current, { id: Date.now(), name: `Profile ${current.length + 1}`, child: false }])} className="inline-flex items-center gap-1 border border-[#eeeeee]/25 bg-[#003339] px-4 py-2 text-xs font-bold text-[#eeeeee]">Add profile</button>}</div>
                   <div className="divide-y divide-[#eeeeee]/10">
                     {profiles.map((profile) => (
                       <div key={profile.id} className="p-5">
@@ -660,20 +873,14 @@ export default function App() {
             </details>
 
             <details open={accountTab === 'Devices'} className="group border-b border-[#eeeeee]/25 py-1">
-              <summary onClick={(event) => { event.preventDefault(); setAccountTab(accountTab === 'Devices' ? null : 'Devices'); setAccountNotice(''); }} className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-black [&::-webkit-details-marker]:hidden">Devices & downloads<Chevron direction={accountTab === 'Devices' ? 'up' : 'down'} /></summary>
+              <summary onClick={(event) => { event.preventDefault(); setAccountTab(accountTab === 'Devices' ? null : 'Devices'); setAccountNotice(''); }} className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-black [&::-webkit-details-marker]:hidden">Devices<Chevron direction={accountTab === 'Devices' ? 'up' : 'down'} /></summary>
               <div className="pb-6">
-              <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339]">
                   <div className="border-b border-[#eeeeee]/25 p-6"><h2 className="text-xl font-black">Active devices</h2><p className="mt-1 text-xs text-[#eeeeee]/75">Review devices with access to your account.</p></div>
                   <div className="divide-y divide-[#eeeeee]/10">
                     {activeDevices.map((device) => <div key={device.id} className="flex items-center gap-4 p-5"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#003339]"><Icon name="devices" /></span><div className="min-w-0 flex-1"><p className="font-black">{device.name}</p><p className="mt-1 text-xs text-[#eeeeee]/75">{device.detail}</p></div>{device.current ? <span className="text-xs font-bold">This device</span> : <button onClick={() => { setActiveDevices((current) => current.filter((item) => item.id !== device.id)); setAccountNotice(`${device.name} was signed out.`); }} className="border border-[#eeeeee]/25 px-4 py-2 text-xs font-bold hover:bg-[#003339]">Sign out</button>}</div>)}
                   </div>
                 </div>
-                <div className="space-y-6">
-                  <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><h2 className="text-xl font-black">Downloads</h2><p className="mt-2 text-sm text-[#eeeeee]/75">{downloads.length} titles · 1.8 GB used</p><div className="mt-5 h-2 overflow-hidden rounded-full bg-[#003339]"><div className="h-full w-[18%] bg-[#003339]" /></div><p className="mt-2 text-xs text-[#eeeeee]/75">Up to 25 titles on 6 devices</p></div>
-                  <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><div className="flex items-center justify-between gap-4"><div><h3 className="font-black">Wi-Fi downloads only</h3><p className="mt-1 text-xs text-[#eeeeee]/75">Avoid mobile data charges.</p></div><Switch label="Wi-Fi downloads only" checked={wifiDownloads} onChange={setWifiDownloads} /></div></div>
-                </div>
-              </div>
               </div>
             </details>
 
@@ -684,60 +891,60 @@ export default function App() {
                 <CollectionPrivacy />
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><h2 className="text-xl font-black">Playback preferences</h2><div className="mt-5 space-y-5"><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Autoplay next episode</p><p className="mt-1 text-xs text-[#eeeeee]/75">Continue series without interruption.</p></div><Switch label="Autoplay next episode" checked={autoplay} onChange={setAutoplay} /></div><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Product updates</p><p className="mt-1 text-xs text-[#eeeeee]/75">Occasional email about new features.</p></div><Switch label="Product updates" checked={marketing} onChange={setMarketing} /></div></div></div>
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><div className="flex items-start gap-4"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#003339] text-[#eeeeee] shadow-2xl"><Icon name="shield" /></span><div><h2 className="text-xl font-black">Security</h2><p className="mt-1 text-sm text-[#eeeeee]/75">Protect your account and sessions.</p></div></div><div className="mt-6 divide-y divide-[#eeeeee]/10 border-y border-[#eeeeee]/20"><div className="flex items-center justify-between py-4"><div><p className="text-sm font-bold">Password</p><p className="mt-1 text-xs text-[#eeeeee]/75">Last changed 3 months ago</p></div><button onClick={() => setAccountNotice('Password reset instructions were prepared.')} className="text-xs font-black underline">Change</button></div><div className="flex items-center justify-between py-4"><div><p className="text-sm font-bold">Two-step verification</p><p className="mt-1 text-xs text-[#eeeeee]/75">Require a code on new devices.</p></div><Switch label="Two-step verification" checked={twoStep} onChange={(enabled) => { setTwoStep(enabled); setAccountNotice(`Two-step verification ${enabled ? 'enabled' : 'disabled'}.`); }} /></div></div></div>
-                <ViewingActivity activity={activity.filter(entry => entry.category !== 'Podcast' && !entry.id.startsWith('local-audio-'))} onClear={() => setActivity([])} titleIds={content.map(item => item.id)} preferences={{ autoplay, marketing, wifiDownloads, autoCaptions }} />
+                <ViewingActivity activity={activity.filter(entry => entry.category !== 'Podcast' && !entry.id.startsWith('local-audio-'))} onClear={() => setActivity([])} titleIds={content.map(item => item.id)} preferences={{ autoplay, marketing, autoCaptions }} />
               </div>
               </div>
             </details>
           </section>
         )) : detail ? (
           <section className="mx-auto max-w-[1320px] px-5 py-5 sm:px-8 lg:py-7">
-            <button onClick={() => setDetail(null)} className="mb-6 flex items-center gap-2 px-3 py-2 text-sm font-bold hover:bg-[#003339]"><Chevron direction="back" /> Back to {section}</button>
-            <div className={`relative min-h-[520px] overflow-hidden rounded-[1.75rem] bg-[#003339] shadow-2xl sm:min-h-[600px]`}>
+            <button onClick={() => setDetail(null)} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> Back to {section}</button>
+            <div className="movie-detail-hero relative isolate min-h-[520px] overflow-hidden rounded-[1.75rem] bg-[#202020] sm:min-h-[600px]">
               {posterImages[detail.id] && <Artwork cover={posterImages[detail.id]} className="absolute inset-0 size-full" />}
               <div className="absolute inset-0 bg-gradient-to-r from-[#202020] via-[#202020]/75 to-transparent" />
               <div className="relative z-10 flex min-h-[520px] max-w-2xl flex-col justify-end p-6 text-[#eeeeee] sm:min-h-[600px] sm:p-12">
-                {detail.category !== 'Film' && <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#eeeeee]">{detail.category}</p>}
                 <h1 className="mt-4 text-3xl font-black tracking-[-0.04em] sm:text-5xl lg:text-6xl">{detail.title}</h1>
-                <p className="mt-4 text-sm font-semibold text-[#eeeeee]/85">{[detail.year, detail.genre, detail.length].filter(Boolean).join(' · ')}</p>
-                <p className="mt-6 max-w-lg text-base leading-7 text-[#eeeeee]/85">{detail.description}</p>
+                <p className="mt-4 text-sm font-semibold text-[#eeeeee]/85">{formatTitleMetadata(detail)}</p>
+                <p className="mt-6 max-w-lg text-base leading-7 text-[#eeeeee]/85">{detail.synopsis}</p>
                 <div className="mt-8 flex flex-wrap gap-3">
                   {publisherLinks[detail.id] && !(detail.id === 'vid-01' && bunny) ? (
                     <a href={publisherLinks[detail.id]} target="_blank" rel="noreferrer" className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> Watch</a>
                   ) : (
                     <button onClick={() => requestPlayback(detail)} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> Watch</button>
                   )}
-                  <button onClick={() => toggleLibrary(detail.id)} aria-label={library.includes(detail.id) ? 'Manage saved title and collections' : 'Save to library'} title={library.includes(detail.id) ? 'Manage collections' : undefined} className={`action-secondary flex h-11 items-center justify-center gap-2 self-center text-xs font-bold ${library.includes(detail.id) ? 'w-11 border-[#cdf100] text-[#cdf100]' : 'px-4'}`}><Icon name="bookmark" size={17} />{!library.includes(detail.id) && <span>Save to library</span>}</button>
-                  {!publisherLinks[detail.id] && <button onClick={() => toggleDownload(detail.id)} aria-label={downloads.includes(detail.id) ? 'Remove download' : 'Download'} title={downloads.includes(detail.id) ? 'Remove download' : undefined} className={`action-secondary flex h-11 items-center justify-center gap-2 self-center text-xs font-bold ${downloads.includes(detail.id) ? 'w-11 border-[#cdf100] text-[#cdf100]' : 'px-4'}`}><Icon name={downloads.includes(detail.id) ? 'check' : 'download'} size={17} />{!downloads.includes(detail.id) && <span>Download</span>}</button>}
+                  <button onClick={() => { if (library.includes(detail.id)) setLibrary(current => current.filter(id => id !== detail.id)); else { setLibrary(current => [...current, detail.id]); setCollectionPrompt(detail); } }} aria-pressed={library.includes(detail.id)} className="action-secondary flex min-h-11 items-center gap-2 px-4 text-xs font-bold"><Icon name={library.includes(detail.id) ? 'check' : 'bookmark'} size={17} />{library.includes(detail.id) ? 'Saved to library' : 'Save to library'}</button>
                 </div>
               </div>
             </div>
-            {catalogueArtwork[detail.id] && <a className="mt-4 inline-block text-xs text-[#eeeeee]/80 underline" href="/artwork/credits.html" target="_blank" rel="noreferrer">Artwork credits</a>}
             {detail.id.startsWith('local-') && <CompressionStats key={`stats-${detail.id}`} id={detail.id} />}
             <Discussion key={detail.id} titleId={detail.id} profilePicture={profilePictures[1]} />
           </section>
         ) : section === 'Explore collections' ? (
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
-            <button type="button" onClick={() => openLibraryView(false)} className="mb-6 flex items-center gap-2 text-sm font-bold text-[#eeeeee]/75 hover:text-[#cdf100]"><Chevron direction="back" /> My Library</button>
+            <button type="button" onClick={() => openLibraryView(false)} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> My Library</button>
             <h1 className="mb-8 text-4xl font-black tracking-[-0.05em]">Explore collections</h1>
-            <Collections mode="explore" query={query} titles={content} posterImages={posterImages} onOpenTitle={(item) => { const match = content.find(title => title.id === item.id); if (match) openDetails(match); }} />
+            <Collections mode="explore" query={query} titles={watchedContent} libraryIds={library} recentIds={activity.map(entry => entry.id)} posterImages={posterImages} onOpenTitle={(item) => { const match = content.find(title => title.id === item.id); if (match) openDetails(match); }} />
           </section>
         ) : listView ? (
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
-            <button onClick={() => setListView('')} className="mb-6 flex items-center gap-2 px-3 py-2 text-sm font-bold hover:bg-[#003339]"><Chevron direction="back" /> Back</button>
+            <button onClick={() => setListView('')} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> Back</button>
             <h1 className="mb-8 text-4xl font-black tracking-[-0.05em]">{listView}</h1>
-            <div className="flex flex-wrap gap-5">{available.map((item) => renderCard(item, listView === 'Continue watching'))}</div>
+            <div className="flex flex-wrap gap-5">{(listView === recommendationShelf ? recommendations : listView === 'Continue watching' ? available.filter(item => item.progress > 0 && item.progress < 95) : available).map((item) => renderCard(item, listView === 'Continue watching', false, 'h2'))}</div>
           </section>
         ) : (
           <>
             {section === 'Home' && !query && (
               <section>
-                <div className="hero-bloom relative overflow-hidden bg-[#003339] text-[#eeeeee] shadow-2xl">
-                  {posterImages[content[0].id] && <Artwork cover={posterImages[content[0].id]} className="absolute inset-0 size-full opacity-65" />}
-                  <div className="hero-fade absolute inset-0" aria-hidden="true" />
+                <div className="hero-bloom relative overflow-hidden text-[#eeeeee]">
+                  <div className="hero-artwork pointer-events-none absolute inset-0" aria-hidden="true">
+                    {posterImages[content[0].id] && <Artwork cover={posterImages[content[0].id]} className="absolute inset-0 size-full opacity-65" />}
+                    <div className="hero-fade absolute inset-0" />
+                  </div>
                   <div className="relative z-10 mx-auto flex min-h-[680px] max-w-[1320px] items-end px-6 pt-24 sm:min-h-[740px] sm:px-12 lg:px-16">
-                    <div className="max-w-2xl py-12 sm:py-16">
+                    <div className="max-w-2xl pb-20 pt-10 sm:pb-24 sm:pt-12">
+                      <p className="mb-4 font-sans text-xs font-bold uppercase tracking-[0.18em] text-[#cdf100] sm:text-sm">Movie of the week</p>
                       <h1 className="text-[clamp(2.6rem,6vw,5.75rem)] font-black uppercase leading-[0.96] tracking-[-0.04em]">{content[0].title}</h1>
-                      <p className="mt-6 max-w-sm text-sm leading-6 text-[#eeeeee]/85 sm:text-base">{content[0].description}</p>
+                      <p className="mt-6 text-xs leading-6 text-[#eeeeee]/85 min-[380px]:text-sm sm:text-base">{content[0].description ?? content[0].synopsis}</p>
                       <div className="mt-8 flex flex-wrap items-center gap-3">
                         {bunny ? (
                           <button onClick={() => openPlayer(content[0])} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-bold"><Icon name="play" size={18} /> Watch</button>
@@ -746,7 +953,7 @@ export default function App() {
                         ) : (
                           <a href={publisherLinks[content[0].id]} target="_blank" rel="noreferrer" className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-bold"><Icon name="play" size={18} /> Watch</a>
                         )}
-                        <button onClick={() => openDetails(content[0])} className="action-secondary px-6 py-3.5 text-sm font-bold">More info</button>
+                        <button onClick={() => openDetails(content[0])} className="px-3 py-3.5 text-sm font-bold text-[#eeeeee] underline decoration-[#eeeeee]/40 underline-offset-4 hover:text-[#cdf100] hover:decoration-[#cdf100]">More info</button>
                       </div>
                     </div>
                   </div>
@@ -754,16 +961,21 @@ export default function App() {
               </section>
             )}
             <div className={`relative z-10 mx-auto max-w-[1320px] px-5 pb-10 sm:px-8 ${section === 'Home' && !query ? 'pt-12 sm:pt-16' : 'pt-6'}`}>
-              {section !== 'Home' && !(section === 'My Library' && collectionOpen) && (
-                <div className="mb-10 border-b border-[#eeeeee]/25 pb-6">
-                  <div className="flex flex-wrap items-end justify-between gap-4">
-                    <h1 className="text-4xl font-black tracking-[-0.05em]">{section}</h1>
-                    {(['Movies', 'Series'] as Section[]).includes(section) && <label className="flex items-center text-sm font-bold"><span className="relative inline-flex items-center"><select aria-label="Filter by genre" value={genreFilter} onChange={(event) => setGenreFilter(event.target.value)} className="appearance-none rounded-full glass-panel border border-[#eeeeee]/25 bg-[#003339] py-2 pl-4 pr-10 text-sm font-bold hover:bg-[#003339]">{genreOptions.map((genre) => <option key={genre}>{genre}</option>)}</select><Chevron direction="down" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xl" /></span></label>}
-                  </div>
+              {section !== 'Home' && (
+                <div className={section === 'My Library' && collectionOpen ? 'sr-only' : 'mb-10 flex flex-wrap items-end justify-between gap-4'}>
+                  <h1 className="text-4xl font-black tracking-[-0.05em]">{section}</h1>
+                  {(section === 'Movies' || section === 'Series') && (
+                    <label className={`${pillControl} relative inline-flex max-w-full items-center`}>
+                      <select aria-label="Filter by genre" value={genreFilter} onChange={event => setGenreFilter(event.target.value)} className="genre-select h-full max-w-full cursor-pointer appearance-none rounded-full bg-transparent pl-4 pr-11 text-sm outline-none">
+                        {genreOptions.map(genre => <option key={genre}>{genre}</option>)}
+                      </select>
+                      <Chevron direction="down" className="pointer-events-none absolute right-3 text-xl" />
+                    </label>
+                  )}
                 </div>
               )}
-              {section === 'My Library' && (!query || collectionOpen) && <Collections onSelectionChange={setCollectionOpen} titles={content} posterImages={posterImages} onOpenTitle={(item) => { const match = content.find(title => title.id === item.id); if (match) openDetails(match); }} />}
-              {section === 'My Library' && !collectionOpen && !query && <button type="button" onClick={() => openLibraryView(true)} className="library-discovery mb-12 -mt-4 flex min-h-36 w-full items-center justify-between gap-5 rounded-2xl border border-[#eeeeee]/20 px-7 py-8 text-left shadow-lg transition-transform hover:-translate-y-0.5 sm:min-h-40 sm:px-10"><span><span className="block text-2xl font-bold text-[#eeeeee]">Find your next watch</span><span className="mt-1 block text-sm text-[#eeeeee]/75">Browse collections shared by other viewers for fresh ideas.</span></span><Chevron /></button>}
+              {section === 'My Library' && (!query || collectionOpen) && <Collections onSelectionChange={setCollectionOpen} titles={watchedContent} libraryIds={library} recentIds={activity.map(entry => entry.id)} posterImages={posterImages} onOpenTitle={(item) => { const match = content.find(title => title.id === item.id); if (match) openDetails(match); }} />}
+              {section === 'My Library' && !collectionOpen && !query && <button type="button" onClick={() => openLibraryView(true)} className="library-discovery mb-12 -mt-4 flex min-h-36 w-full items-center justify-between gap-5 rounded-2xl border border-[#cdf100]/65 px-7 py-8 text-left shadow-lg transition-transform hover:-translate-y-0.5 sm:min-h-40 sm:px-10"><span><span className="block text-xs font-black uppercase tracking-[0.18em] text-[#cdf100]">Discover</span><span className="mt-2 block text-2xl font-bold text-[#eeeeee]">Find your next watch</span><span className="mt-1 block text-sm text-[#eeeeee]/75">Browse collections shared by other viewers for fresh ideas.</span></span><Chevron /></button>}
               {section === 'My Library' ? (!collectionOpen && (
                 <section>
                   <h2 className="mb-5 text-2xl font-black">Saved titles</h2>
@@ -773,9 +985,9 @@ export default function App() {
                 <>{renderShelf(`Search results for “${query}”`, available)}</>
               ) : available.length ? (
                 <>
-                  {renderShelf('Continue watching', available.filter((item) => item.progress > 20), true, section === 'Home')}
+                  {renderShelf('Continue watching', available.filter(item => item.progress > 0 && item.progress < 95), true, section === 'Home')}
                   {renderShelf('Most popular', [...available].reverse(), false, section === 'Home')}
-                  {renderShelf('Recommended for you', available.slice(1).concat(available.slice(0, 1)), false, section === 'Home')}
+                  {recommendations.length > 0 && renderShelf(recommendationShelf, recommendations, false, section === 'Home')}
                 </>
               ) : (
                 <div className="border border-dashed border-[#eeeeee]/50 py-16 text-center"><p className="font-bold">No titles found</p></div>
@@ -786,14 +998,14 @@ export default function App() {
       </main>
 
       <footer className="site-footer mt-10 border-t border-[#eeeeee]/10">
-        <div className="mx-auto flex max-w-[1320px] flex-col gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-start md:justify-between">
+        <div className="mx-auto flex max-w-[1320px] flex-col gap-4 px-5 py-8 sm:px-8 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2.5">
-            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="h-7 w-auto" width={24} height={28} />
+            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="h-6 w-auto" width={21} height={24} />
             <img src={`${import.meta.env.BASE_URL}FLOPPY.png`} alt="Floppy" className="h-4 w-auto" width={69} height={16} />
           </div>
-          <div className="max-w-2xl text-sm leading-6 text-[#eeeeee]/70 md:text-right">
-            <p>Big Buck Bunny, Sintel, Tears of Steel, Caminandes, Coffee Run, The Daily Dweebs and Spring © Blender Foundation, licensed under Creative Commons Attribution (CC BY 3.0 / 4.0).</p>
-            <p className="mt-2"><a href="/artwork/credits.html" target="_blank" rel="noreferrer" className="font-semibold text-[#eeeeee] underline decoration-[#eeeeee]/40 underline-offset-4 hover:text-[#cdf100] hover:decoration-[#cdf100]">Artwork credits</a><span className="mx-2 text-[#eeeeee]/35" aria-hidden="true">·</span>Local streaming prototype</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm leading-6 text-[#eeeeee]/70">
+            <p>Featured films © Blender Foundation</p>
+            <a href="/artwork/credits.html" target="_blank" rel="noreferrer" className="font-semibold text-[#eeeeee] underline decoration-[#eeeeee]/40 underline-offset-4 hover:text-[#cdf100] hover:decoration-[#cdf100]">Artwork credits</a>
           </div>
         </div>
       </footer>
@@ -801,14 +1013,23 @@ export default function App() {
       {collectionPrompt && <AddToCollection titleId={collectionPrompt.id} category={collectionPrompt.category} onClose={() => setCollectionPrompt(null)} />}
 
       {playerOpen && (
-        <div className="player-screen fixed inset-0 z-50 overflow-hidden bg-[#202020] text-[#eeeeee]">
-          <header className="player-header absolute inset-x-0 top-0 z-30 flex min-h-16 items-center px-3 sm:px-8">
-            <button onClick={closePlayer} className="flex items-center gap-2 px-3 py-2 text-sm font-bold hover:bg-[#003339]"><Chevron direction="back" /> Back</button>
-            <p className="ml-6 hidden text-sm font-black sm:block">{selected.title}{selected.episodes ? ` · Episode ${selectedEpisode}` : ''}</p>
-            <button onClick={closePlayer} className="ml-auto grid size-9 place-items-center" aria-label="Close"><Icon name="close" size={20} /></button>
-          </header>
-
-          <div className="relative h-full min-h-0">
+        <dialog ref={playerDialog} aria-labelledby="player-title" onCancel={event => {
+          event.preventDefault();
+          if (activePlayerPanel) closePlayerPanel();
+          else if (playerFullscreen) void togglePlayerFullscreen();
+          else closePlayer();
+        }} className="player-screen fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#202020] text-[#eeeeee]">
+          <div ref={playerSurface} className="player-surface relative h-full min-h-0" data-controls-hidden={!playerChromeVisible || undefined}
+            onPointerMove={revealWithPointer} onPointerDown={revealWithPointer} onFocusCapture={revealPlayerChrome}
+            onKeyDownCapture={event => {
+              if (event.key === 'Tab') keyboardUsingPlayer.current = true;
+              revealPlayerChrome();
+            }}>
+            <div className="player-header absolute inset-x-0 top-0 z-30 flex min-h-16 items-center gap-4 px-3 sm:gap-10 sm:px-8">
+              <button onClick={closePlayer} className="shelf-action flex shrink-0 items-center gap-1 px-2 py-2 text-sm font-bold sm:gap-2 sm:px-3"><Chevron direction="back" /> Go back</button>
+              <p id="player-title" className="min-w-0 flex-1 truncate text-sm font-black">{selected.title}{selected.episodes ? ` · Episode ${selectedEpisode}` : ''}</p>
+              <CloseButton autoFocus label="Close" onClick={closePlayer} />
+            </div>
             <div className="flex h-full flex-col">
               <div className="player-stage relative flex flex-1 items-center justify-center overflow-hidden">
                 <video
@@ -821,25 +1042,34 @@ export default function App() {
                   onTimeUpdate={(event) => updateMediaTime(event.currentTarget)}
                   onPlay={() => { setPlaying(true); recordViewing(); }}
                   onPause={() => setPlaying(false)}
-                  onEnded={() => setPlaying(false)}
+                  onEnded={() => { setPlaying(false); setWatchPositions(current => { const next = { ...current }; delete next[selected.id]; return next; }); }}
                 >
                   {captionSource && <track key={captionSource} ref={captionTrackRef} kind="captions" label={selectedCaption.label} srcLang={selectedCaption.language} src={captionSource}
                     onError={() => { setCaptionError(captionSource); noise.dismiss(); setQualityNotice('Subtitles could not be loaded.'); }} />}
                 </video>
-                {captionsVisible && activeCaption && <div aria-label="Captions" className={`pointer-events-none absolute bottom-32 left-1/2 z-20 w-[90%] -translate-x-1/2 whitespace-pre-line text-center font-semibold text-white sm:bottom-36 ${captionSize === 'Small' ? 'text-sm' : captionSize === 'Large' ? 'text-2xl' : 'text-lg'}`}><span className="rounded bg-black/85 px-2 py-1 [box-decoration-break:clone]">{activeCaption}</span></div>}
+                {captionsVisible && activeCaption && <div aria-label="Captions" className={`player-captions pointer-events-none absolute bottom-32 left-1/2 z-20 w-[90%] -translate-x-1/2 whitespace-pre-line text-center font-semibold text-white sm:bottom-36 ${captionSize === 'Small' ? 'text-sm' : captionSize === 'Large' ? 'text-2xl' : 'text-lg'}`}><span className="rounded bg-black/85 px-2 py-1 [box-decoration-break:clone]">{activeCaption}</span></div>}
 
-                {!playing && <button onClick={togglePlayback} aria-label="Play" className="absolute inset-0 z-20 m-auto grid size-20 place-items-center rounded-full bg-[#cdf100] text-[#202020]"><Icon name="play" size={30} /></button>}
-                {qualityNotice && <button onClick={() => setQualityNotice('')} role="status" aria-live="polite" className="absolute left-1/2 top-16 z-20 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 border border-[#eeeeee]/30 bg-[#202020]/85 px-4 py-3 text-left text-xs font-semibold leading-5 shadow-xl">{qualityNotice}<span className="ml-3 text-[#eeeeee]/65">Dismiss</span></button>}
-                {noise.prompt && !captionsVisible && <section aria-label="Subtitle suggestion" className="absolute left-1/2 top-20 z-30 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl border border-[#eeeeee]/30 bg-[#202020] p-4 shadow-xl">
-                  <p role="status" className="text-sm font-bold">There’s a lot of background noise. Turn on subtitles?</p>
-                  <div className="mt-3 flex flex-wrap gap-3">
-                    <button type="button" className="action-primary px-4 py-2 text-sm font-bold" onClick={() => { setCaptions(true); noise.dismiss(); }}>Turn on subtitles</button>
-                    <button type="button" className="rounded-full border border-[#eeeeee]/30 px-4 py-2 text-sm font-bold" onClick={noise.dismiss}>Not now</button>
+                {!playing && <button onClick={togglePlayback} aria-label="Play" className="action-primary absolute inset-0 z-20 m-auto grid size-20 place-items-center rounded-full"><Icon name="play" size={30} /></button>}
+                {qualityNotice && <div className="player-notice absolute left-1/2 top-20 z-20 flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 items-center justify-between gap-3 px-4 py-3 text-xs font-semibold leading-5 shadow-xl">
+                  <p role="status">{qualityNotice}</p>
+                  <button type="button" onClick={() => setQualityNotice('')} className="p-2 text-[#eeeeee]">Dismiss</button>
+                </div>}
+                {noise.prompt && !captionsVisible && <section aria-labelledby="subtitle-suggestion-title" style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="subtitle-suggestion absolute left-1/2 top-20 z-30 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 border p-4 sm:p-5">
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#cdf100]/10 text-[#cdf100]"><Icon name="captions" size={22} /></span>
+                    <div className="min-w-0">
+                      <h2 id="subtitle-suggestion-title" className="text-base">Subtitle suggestion</h2>
+                      <p role="status" className="subtitle-suggestion-message mt-1 text-sm leading-5 text-[#eeeeee]/85">There’s a lot of background noise. Turn on subtitles?</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex flex-wrap justify-end gap-2">
+                    <button type="button" className="action-secondary min-h-10 px-4 py-2 text-sm font-bold" onClick={noise.dismiss}>Not now</button>
+                    <button type="button" className="action-primary min-h-10 px-4 py-2 text-sm font-bold" onClick={enableSubtitles}>Turn on subtitles</button>
                   </div>
                 </section>}
 
                 <div className="player-controls absolute inset-x-0 bottom-0 px-3 pb-3 pt-10 sm:px-8 sm:pb-5 sm:pt-20">
-                  <input type="range" min="0" max="100" step="0.1" value={position} onChange={seekPlayback} aria-label="Playback position" className="mb-2 block h-6 w-full cursor-pointer accent-white sm:mb-3" />
+                  <input type="range" min="0" max={Math.ceil(mediaDuration / 1000)} step="1" value={Math.floor(mediaTime / 1000)} onChange={seekPlayback} aria-label="Playback position" aria-valuetext={mediaDuration ? `${spokenTime(mediaTime)} of ${spokenTime(mediaDuration)}` : 'Duration unavailable'} disabled={!mediaDuration} className="mb-2 block h-6 w-full cursor-pointer accent-white sm:mb-3" />
                   <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap sm:gap-5">
                     <button onClick={togglePlayback} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} size={22} /></button>
                     <div className="flex items-center gap-2">
@@ -850,8 +1080,9 @@ export default function App() {
                     <div className="ml-auto flex items-center justify-end gap-1 sm:gap-4">
                       {selected.episodes && <button onClick={() => setEpisodePicker(selected)} className="border border-[#eeeeee]/40 px-3 py-1.5 text-[10px] font-bold uppercase">Episodes</button>}
                       {selected.episodes && <button onClick={playNextEpisode} disabled={selectedEpisode >= selected.episodes} className="flex items-center gap-2 border border-[#eeeeee]/40 px-3 py-1.5 text-[10px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-30" aria-label="Play next episode"><Icon name="next" size={15} /> Next</button>}
-                      <button onClick={() => { setAccessibilityOpen(!accessibilityOpen); setSettingsOpen(false); }} className={`grid size-9 place-items-center ${accessibilityOpen || captionsVisible ? 'bg-[#003339] text-[#eeeeee]' : 'bg-[#003339]/10 hover:bg-[#003339]/20'}`} aria-label="Subtitle and accessibility settings" aria-expanded={accessibilityOpen}><Icon name="captions" size={22} /></button>
-                      <button onClick={() => { setSettingsOpen(!settingsOpen); setAccessibilityOpen(false); }} className={`grid size-9 place-items-center bg-[#003339]/10 hover:bg-[#003339]/20 ${settingsOpen ? 'bg-[#003339] text-[#eeeeee]' : ''}`} aria-label="Playback settings" aria-expanded={settingsOpen}><Icon name="sliders" size={21} /></button>
+                      <button id="subtitle-settings-toggle" onClick={() => { setAccessibilityOpen(!accessibilityOpen); setSettingsOpen(false); }} className={`grid size-9 place-items-center ${accessibilityOpen || captionsVisible ? 'bg-[#003339] text-[#eeeeee]' : 'bg-[#003339]/10 hover:bg-[#003339]/20'}`} aria-label="Subtitle and accessibility settings" data-captions-selected={captionsVisible || undefined} aria-expanded={accessibilityOpen} aria-controls={accessibilityOpen ? 'subtitle-settings' : undefined}><Icon name="captions" size={22} /></button>
+                      <button id="playback-settings-toggle" onClick={() => { setSettingsOpen(!settingsOpen); setAccessibilityOpen(false); }} className={`grid size-9 place-items-center bg-[#003339]/10 hover:bg-[#003339]/20 ${settingsOpen ? 'bg-[#003339] text-[#eeeeee]' : ''}`} aria-label="Playback settings" aria-expanded={settingsOpen} aria-controls={settingsOpen ? 'playback-settings' : undefined}><Icon name="sliders" size={21} /></button>
+                      <button type="button" onClick={() => void togglePlayerFullscreen()} className="grid size-9 place-items-center" aria-label={playerFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}><Icon name={playerFullscreen ? 'fullscreen-exit' : 'fullscreen'} size={21} /></button>
                     </div>
                   </div>
                 </div>
@@ -859,8 +1090,8 @@ export default function App() {
             </div>
 
             {settingsOpen && (
-              <aside role="dialog" aria-label="Playback settings" className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-6">
-                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#eeeeee]/20 bg-[#202020] px-4 py-3"><div><h2 className="font-black">Playback settings</h2><p className="mt-0.5 text-[11px] text-[#eeeeee]/75">Changes apply right away</p></div><button onClick={() => setSettingsOpen(false)} className="grid size-8 place-items-center rounded-full bg-[#003339]" aria-label="Close settings"><Icon name="close" size={17} /></button></div>
+              <div id="playback-settings" role="dialog" aria-labelledby="playback-settings-title" style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-6">
+                <div className="flex items-center justify-between gap-3 px-4 pt-3"><h2 id="playback-settings-title" className="font-black">Playback settings</h2><CloseButton label="Close settings" onClick={closePlayerPanel} /></div>
                 <div className="space-y-5 p-4">
                   <label className="block">
                     <span className="mb-2 block text-xs font-bold text-[#eeeeee]/85">Video quality</span>
@@ -870,7 +1101,6 @@ export default function App() {
                       <option value="480p" disabled={!mediaEntry?.renditions?.['480p']}>480p</option>
                       <option value="360p">360p (Data saver)</option>
                     </select>
-                    {adaptive && activeVideoHeight > 0 && <span className="mt-2 block text-[11px] text-[#eeeeee]/75">Playing at {activeVideoHeight}p</span>}
                   </label>
 
                   <div className="flex items-center justify-between border border-[#eeeeee]/20 bg-[#003339] p-3">
@@ -878,27 +1108,32 @@ export default function App() {
                     <span className="text-lg font-black text-[#eeeeee]">{selectedBytes == null ? 'Unavailable' : `${(selectedBytes / 1000000).toFixed(2)} MB`}</span>
                   </div>
                 </div>
-              </aside>
+              </div>
             )}
 
             {accessibilityOpen && (
-              <aside role="dialog" aria-label="Language and accessibility" className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-20">
-                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#eeeeee]/20 bg-[#202020] px-4 py-3"><h2 className="font-black">Language & accessibility</h2><button onClick={() => setAccessibilityOpen(false)} className="grid size-8 place-items-center bg-[#003339]" aria-label="Close language and accessibility"><Icon name="close" size={17} /></button></div>
+              <div id="subtitle-settings" role="dialog" aria-labelledby="subtitle-settings-title" style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-20">
+                <div className="flex items-center justify-between gap-3 px-4 pt-3"><h2 id="subtitle-settings-title" className="font-black">Language and accessibility</h2><CloseButton label="Close language and accessibility" onClick={closePlayerPanel} /></div>
                 <div className="space-y-5 p-4">
+                  <label className="block text-xs font-semibold">Audio language
+                    <select value={audioTrack} onChange={event => selectAudioTrack(Number(event.target.value))} className="mt-1 h-10 w-full rounded-lg border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                      {audioTracks.length ? audioTracks.map((label, index) => <option value={index} key={index}>{label}</option>) : <option value={0}>Original audio</option>}
+                    </select>
+                  </label>
                   <section>
-                    <div className="flex items-center justify-between gap-4"><h3 className="text-sm font-bold">Subtitles</h3><Switch label="Subtitles" checked={captionsVisible} onChange={toggleCaptions} disabled={!hasCaptions} dark /></div>
-                    {captionTracks.length > 1 && <label className="mt-3 block text-xs font-semibold">Subtitle language
-                      <select value={selectedCaption.language} onChange={(event) => { setCaptionLanguage(event.target.value); setCaptionError(null); }} className="mt-1 h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                    <label className="block text-xs font-semibold">Subtitle language
+                      <select value={captionsVisible ? selectedCaption.language : 'none'} onChange={event => changeSubtitleLanguage(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                        <option value="none">None</option>
                         {captionTracks.map(track => <option key={track.language} value={track.language}>{track.label}</option>)}
                       </select>
-                    </label>}
+                    </label>
                     {hasCaptions ? <label className="mt-3 block text-xs font-semibold">Subtitle size
                       <select value={captionSize} onChange={(event) => setCaptionSize(event.target.value)} className="mt-1 h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
                         <option>Small</option><option>Medium</option><option>Large</option>
                       </select>
                     </label> : <p className="mt-2 text-xs text-[#eeeeee]/75">Subtitles are unavailable for this title.</p>}
                   </section>
-                  <section className="border-t border-[#eeeeee]/20 pt-5">
+                  <section>
                     <div className="flex items-start justify-between gap-4">
                       <div><h3 className="text-sm font-bold">Noise-based subtitle suggestions</h3><p className="mt-1 text-xs text-[#eeeeee]/75">Use your microphone during playback to suggest subtitles when the room gets loud.</p></div>
                       <Switch label="Noise-based subtitle suggestions" checked={autoCaptions} onChange={setAutoCaptions} disabled={!hasCaptions && !autoCaptions} dark />
@@ -906,16 +1141,14 @@ export default function App() {
                     {noise.error && <p role="status" className="mt-3 text-xs">{noise.error}</p>}
                   </section>
                 </div>
-              </aside>
+              </div>
             )}
           </div>
-        </div>
+        </dialog>
       )}
 
       {episodePicker && (
-        <div className="fixed inset-0 z-[60] bg-[#202020]/75 backdrop-blur-sm">
-          <button className="absolute inset-0 h-full w-full cursor-default" onClick={() => setEpisodePicker(null)} aria-label="Close episode list" />
-          <section role="dialog" aria-modal="true" aria-label={`Choose an episode of ${episodePicker.title}`} className="episode-sheet absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-[28px] border-t border-[#eeeeee]/20 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-[#eeeeee] sm:p-8">
+          <dialog ref={episodeDialog} onCancel={event => { event.preventDefault(); closeEpisodePicker(); }} aria-label={`Choose an episode of ${episodePicker.title}`} style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="episode-sheet fixed inset-x-0 bottom-0 m-0 mt-auto max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-[28px] border-t border-[#eeeeee]/20 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-[#eeeeee] backdrop:bg-[#202020]/75 sm:p-8">
             <div className="mx-auto max-w-[1320px]">
               <div className="mb-7 flex flex-wrap items-start justify-between gap-5">
                 <div>
@@ -923,7 +1156,7 @@ export default function App() {
                 </div>
                 <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                   {episodePicker.category === 'Series' && <select className="h-10 rounded-full border border-[#eeeeee]/25 bg-[#003339] px-4 text-xs font-bold text-[#eeeeee]" aria-label="Select season"><option>Season 1</option></select>}
-                  <button onClick={() => setEpisodePicker(null)} className="grid size-10 place-items-center rounded-none text-[#eeeeee] hover:text-[#cdf100]" aria-label="Close episodes"><Icon name="close" size={20} /></button>
+                  <CloseButton autoFocus label="Close episodes" onClick={closeEpisodePicker} />
                 </div>
               </div>
               <div className="-mx-3 flex snap-x snap-mandatory gap-4 overflow-x-auto px-3 pb-8 pt-4">
@@ -931,7 +1164,7 @@ export default function App() {
                   const episode = index + 1;
                   const active = selected.id === episodePicker.id && selectedEpisode === episode;
                   return (
-                    <button key={episode} onClick={() => openPlayer(episodePicker, episode)} aria-current={active ? 'true' : undefined} className={`episode-card relative w-[70vw] max-w-[240px] shrink-0 snap-start rounded-2xl border p-2.5 text-left hover:z-10 sm:w-[240px] ${active ? 'border-[#cdf100] bg-[#003339] shadow-[0_0_0_1px_rgba(205,241,0,.2)]' : 'border-[#eeeeee]/20 bg-[#202020] hover:border-[#eeeeee]/55'}`}>
+                    <button key={episode} onClick={() => openPlayer(episodePicker, episode)} aria-current={active ? 'true' : undefined} className={`episode-card relative w-[70vw] max-w-[240px] shrink-0 snap-start rounded-2xl border p-2.5 text-left hover:z-10 sm:w-[240px] ${active ? 'bg-[#003339]' : 'border-[#eeeeee]/20 bg-[#202020] hover:border-[#eeeeee]/55'}`}>
                       <span className="episode-thumbnail relative block aspect-video w-full overflow-hidden rounded-xl"><span className="absolute bottom-3 left-3 rounded-full bg-[#202020]/75 px-2.5 py-1 text-[10px] font-bold text-[#eeeeee]">{active ? 'Now playing' : `Episode ${episode}`}</span></span>
                       <span className="mt-3 block px-1 text-[11px] font-medium text-[#eeeeee]/75">{42 + episode} min</span>
                       <span className="mb-1 mt-1 block truncate px-1 text-sm font-bold text-[#eeeeee]">Name of episode {episode}</span>
@@ -940,8 +1173,7 @@ export default function App() {
                 })}
               </div>
             </div>
-          </section>
-        </div>
+          </dialog>
       )}
     </div>
   );

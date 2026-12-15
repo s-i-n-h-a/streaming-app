@@ -1,8 +1,9 @@
+import CloseButton from './CloseButton';
 import { collectionHeaders } from './collectionIdentity';
 import { useEffect, useRef, useState } from 'react';
 
 type Collection = { id: string; name: string; description: string; items: string[]; isMine: boolean; ownerKnown: boolean };
-type Props = { titleId: string; category: string; onClose: () => void };
+type Props = { titleId: string; category: 'Film' | 'Series'; onClose: () => void };
 
 async function api(path: string, init?: RequestInit): Promise<Collection | Collection[]> {
   const response = await fetch(path, { ...init, headers: collectionHeaders(init?.headers) });
@@ -19,7 +20,6 @@ export default function AddToCollection({ titleId, category, onClose }: Props) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
-  const titleType = category === 'Film' ? 'movie' : category === 'Series' ? 'series' : 'podcast';
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -58,16 +58,42 @@ export default function AddToCollection({ titleId, category, onClose }: Props) {
     finally { setBusy(false); }
   };
 
-  return <dialog ref={dialogRef} onClose={onClose} aria-labelledby="add-collection-title" className="collection-dialog m-auto max-h-[min(85dvh,40rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-3xl border border-[#eeeeee]/25 bg-[#003339] p-5 text-[#eeeeee] shadow-2xl backdrop:bg-[#003339]/55 sm:p-7">
+  const close = () => dialogRef.current?.close();
+
+  return <dialog ref={dialogRef} onClose={onClose} aria-labelledby="add-collection-title" style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="collection-dialog m-auto max-h-[min(85dvh,40rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-3xl border border-[#eeeeee]/15 bg-[#003339] p-5 text-[#eeeeee] backdrop:bg-[#202020]/75 sm:p-7">
     <div className="flex items-start justify-between gap-4">
-      <h2 id="add-collection-title" className="text-2xl font-black tracking-tight">Save this {titleType} to a collection</h2>
-      <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 shrink-0 place-items-center border border-[#eeeeee]/25 text-xl leading-none">×</button>
+      <div>
+        <h2 id="add-collection-title" className="text-2xl tracking-tight">Add to collection</h2>
+        <p className="mt-1 text-sm text-[#eeeeee]/75">Your {category === 'Series' ? 'series' : 'movie'} is saved. Do you want to add it to a collection?</p>
+      </div>
+      <CloseButton label="Close" onClick={close} />
     </div>
-    {loading ? <p className="mt-6 text-sm text-[#eeeeee]/75">Loading collections…</p> : <div className="mt-5 divide-y divide-[#eeeeee] border-y border-[#eeeeee]">
-      {collections.length ? collections.map(collection => <div key={collection.id} className="flex items-center justify-between gap-4 py-3"><span className="min-w-0 break-words font-bold">{collection.name}</span><button type="button" disabled={busy} onClick={() => void toggle(collection)} className={`shrink-0 rounded-full border px-4 py-2 text-xs font-bold disabled:opacity-50 ${collection.items.includes(titleId) ? 'border-[#eeeeee]/40 bg-[#003339] text-[#eeeeee]' : 'border-[#cdf100] bg-[#cdf100] text-[#202020]'}`}>{collection.items.includes(titleId) ? 'Remove' : 'Add'}</button></div>) : <p className="py-4 text-sm text-[#eeeeee]/75">No collections yet.</p>}
-    </div>}
-    {creating ? <form onSubmit={create} className="mt-5 grid gap-3"><label className="text-sm font-bold">Collection name<input autoFocus required maxLength={60} value={name} onChange={event => setName(event.target.value)} placeholder="Collection name" className="mt-2 block w-full rounded-md glass-panel border border-[#eeeeee]/25 bg-[#003339] px-3 py-3 font-normal" /></label><div className="flex flex-wrap gap-3"><button disabled={busy} className="action-primary px-5 py-3 text-xs font-black disabled:opacity-50">Create and add</button><button type="button" disabled={busy} onClick={() => setCreating(false)} className="border border-[#eeeeee]/25 px-4 py-2 text-xs font-bold">Cancel</button></div></form> : <button type="button" disabled={busy || loading} onClick={() => setCreating(true)} className="mt-5 border border-[#eeeeee]/25 px-4 py-3 text-xs font-bold disabled:opacity-50">+ Create collection</button>}
+
+    {loading ? <p className="mt-6 text-sm text-[#eeeeee]/75">Loading collections…</p> : (
+      <ul className="mt-5 grid gap-2">
+        {collections.length ? collections.map(collection => {
+          const included = collection.items.includes(titleId);
+          return <li key={collection.id}>
+            <button type="button" disabled={busy} aria-pressed={included} aria-label={`Include in ${collection.name}`} onClick={() => void toggle(collection)} className="collection-choice flex w-full items-center gap-3 rounded-xl border border-[#eeeeee]/15 px-5 py-2.5 text-left disabled:opacity-50">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-[#cdf100]"><path d="M3 19V6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z" /></svg>
+              <span className="min-w-0 flex-1 break-words text-sm font-bold">{collection.name}</span>
+              {included ? <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center text-[#cdf100]"><svg viewBox="0 0 24 24" className="size-6 fill-none stroke-current" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4.5 12.5 5 5L19.5 7" /></svg></span> : <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center text-3xl font-light leading-none text-[#cdf100]">+</span>}
+            </button>
+          </li>;
+        }) : !error && <li className="text-sm text-[#eeeeee]/75">No collections yet.</li>}
+      </ul>
+    )}
+
+    {creating ? <form onSubmit={create} className="mt-5 grid gap-3">
+      <label className="text-sm font-bold">Collection name
+        <input autoFocus required maxLength={60} value={name} onChange={event => setName(event.target.value)} className="mt-2 block w-full rounded-xl border border-[#eeeeee]/25 bg-[#202020] px-3 py-2.5 font-normal" />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button disabled={busy} className="action-primary px-4 py-2 text-xs font-bold disabled:opacity-50">Create and add</button>
+        <button type="button" disabled={busy} onClick={() => setCreating(false)} className="shelf-action px-4 py-2 text-xs font-bold">Cancel</button>
+      </div>
+    </form> : <button type="button" disabled={busy || loading} onClick={() => setCreating(true)} className="mt-4 flex min-h-24 w-full items-center justify-between gap-3 rounded-2xl border border-dashed border-[#eeeeee]/40 px-5 py-4 text-left text-xl font-bold hover:border-[#cdf100] disabled:opacity-50"><span>Create new collection</span><span aria-hidden="true" className="grid size-10 shrink-0 place-items-center text-3xl font-light leading-none text-[#cdf100]">+</span></button>}
+    <div className="mt-5 flex justify-end"><button type="button" onClick={close} className="action-primary min-h-10 px-5 py-2 text-sm font-bold">Done</button></div>
     {error && <p role="alert" className="mt-4 text-sm text-[#eeeeee]">{error}</p>}
-    <div className="mt-6 flex justify-end"><button type="button" onClick={onClose} className="bg-[#003339] px-5 py-3 text-xs font-bold text-[#eeeeee]">Done</button></div>
   </dialog>;
 }

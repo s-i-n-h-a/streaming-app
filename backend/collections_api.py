@@ -12,7 +12,7 @@ from media_library import is_library_title
 
 collections_api = Blueprint('collections', __name__)
 _schema_lock = Lock()
-VALID_TITLES = {'vid-01', 'vid-02', 'vid-03', 'vid-04', 'vid-05', 'vid-06', 'vid-07', 'video-pattern'}
+VALID_TITLES = {'vid-01', 'vid-02', 'vid-03', 'vid-04', 'vid-05', 'vid-06', 'vid-07'}
 
 
 def is_podcast(title_id):
