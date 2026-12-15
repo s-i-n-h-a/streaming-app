@@ -1,7 +1,7 @@
 import Chevron from './Chevron';
 import CloseButton from './CloseButton';
 import ViewingActivity from './ViewingActivity';
-import { addActivity, parseActivity } from './activity';
+import { addActivity, parseActivity, recommendTitles } from './activity';
 import type { ActivityEntry } from './activity';
 import Switch from './Switch';
 import CollectionPrivacy from './CollectionPrivacy';
@@ -128,6 +128,7 @@ const genresBySection: Partial<Record<Section, string[]>> = {
 };
 
 const pillControl = 'pill-control h-10 rounded-full border border-[#eeeeee]/30 bg-transparent text-[#eeeeee]';
+const recommendationShelf = 'Recommended for you';
 
 const formatTime = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
@@ -343,6 +344,7 @@ export default function App() {
     const position = watchPositions[item.id];
     return { ...item, progress: position?.duration ? Math.round(position.time / position.duration * 100) : 0 };
   }), [content, watchPositions]);
+  const rankedRecommendations = useMemo(() => recommendTitles(watchedContent, activity), [watchedContent, activity]);
   const sectionItems = watchedContent.filter((item) =>
     section === 'Home' ||
     (section === 'Movies' && item.category === 'Film') ||
@@ -359,6 +361,8 @@ export default function App() {
     const matchesGenre = genreFilter === 'All genres' || item.genre === genreFilter;
     return matchesSection && matchesGenre && item.title.toLowerCase().includes(query.toLowerCase());
   });
+  const availableIds = new Set(available.map(item => item.id));
+  const recommendations = rankedRecommendations.filter(item => availableIds.has(item.id));
   const isLocalTitle = selected.id.startsWith('local-');
   const mediaEntry = selected.id === 'vid-01' && bunny ? bunny : catalog?.find(entry =>
     isLocalTitle ? entry.id === selected.id : entry.demo && entry.kind === 'video');
@@ -931,7 +935,7 @@ export default function App() {
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
             <button onClick={() => setListView('')} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> Back</button>
             <h1 className="mb-8 text-4xl font-black tracking-[-0.05em]">{listView}</h1>
-            <div className="flex flex-wrap gap-5">{(listView === 'Continue watching' ? available.filter(item => item.progress > 0 && item.progress < 95) : available).map((item) => renderCard(item, listView === 'Continue watching', false, 'h2'))}</div>
+            <div className="flex flex-wrap gap-5">{(listView === recommendationShelf ? recommendations : listView === 'Continue watching' ? available.filter(item => item.progress > 0 && item.progress < 95) : available).map((item) => renderCard(item, listView === 'Continue watching', false, 'h2'))}</div>
           </section>
         ) : (
           <>
@@ -989,7 +993,7 @@ export default function App() {
                 <>
                   {renderShelf('Continue watching', available.filter(item => item.progress > 0 && item.progress < 95), true, section === 'Home')}
                   {renderShelf('Most popular', [...available].reverse(), false, section === 'Home')}
-                  {renderShelf('Recommended for you', available.slice(1).concat(available.slice(0, 1)), false, section === 'Home')}
+                  {recommendations.length > 0 && renderShelf(recommendationShelf, recommendations, false, section === 'Home')}
                 </>
               ) : (
                 <div className="border border-dashed border-[#eeeeee]/50 py-16 text-center"><p className="font-bold">No titles found</p></div>
