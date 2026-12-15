@@ -786,7 +786,6 @@ export default function App() {
                 </div>
               </div>
             </div>
-            {catalogueArtwork[detail.id] && <a className="mt-4 inline-block text-xs text-[#eeeeee]/80 underline" href="/artwork/credits.html" target="_blank" rel="noreferrer">Artwork credits</a>}
             {detail.id.startsWith('local-') && <CompressionStats key={`stats-${detail.id}`} id={detail.id} />}
             <Discussion key={detail.id} titleId={detail.id} profilePicture={profilePictures[1]} />
           </section>
@@ -869,14 +868,14 @@ export default function App() {
       </main>
 
       <footer className="site-footer mt-10 border-t border-[#eeeeee]/10">
-        <div className="mx-auto flex max-w-[1320px] flex-col gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-start md:justify-between">
+        <div className="mx-auto flex max-w-[1320px] flex-col gap-4 px-5 py-8 sm:px-8 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2.5">
-            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="h-7 w-auto" width={24} height={28} />
+            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="h-6 w-auto" width={21} height={24} />
             <img src={`${import.meta.env.BASE_URL}FLOPPY.png`} alt="Floppy" className="h-4 w-auto" width={69} height={16} />
           </div>
-          <div className="max-w-2xl text-sm leading-6 text-[#eeeeee]/70 md:text-right">
-            <p>Big Buck Bunny, Sintel, Tears of Steel, Caminandes, Coffee Run, The Daily Dweebs and Spring © Blender Foundation, licensed under Creative Commons Attribution (CC BY 3.0 / 4.0).</p>
-            <p className="mt-2"><a href="/artwork/credits.html" target="_blank" rel="noreferrer" className="font-semibold text-[#eeeeee] underline decoration-[#eeeeee]/40 underline-offset-4 hover:text-[#cdf100] hover:decoration-[#cdf100]">Artwork credits</a><span className="mx-2 text-[#eeeeee]/35" aria-hidden="true">·</span>Local streaming prototype</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm leading-6 text-[#eeeeee]/70">
+            <p>Featured films © Blender Foundation</p>
+            <a href="/artwork/credits.html" target="_blank" rel="noreferrer" className="font-semibold text-[#eeeeee] underline decoration-[#eeeeee]/40 underline-offset-4 hover:text-[#cdf100] hover:decoration-[#cdf100]">Artwork credits</a>
           </div>
         </div>
       </footer>

@@ -9,6 +9,7 @@ test('Floppy branding appears in the header and browser tab', async ({ page }) =
 
   const logo = home.locator('img').first();
   await expect.poll(() => logo.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+  await expect(logo).toHaveCSS('height', '28px');
   const icon = await page.locator('link[rel="icon"]').getAttribute('href');
   await expect(logo).toHaveAttribute('src', icon);
 
@@ -31,11 +32,18 @@ test('page titles use Brush Blitz and interface copy uses DM Sans', async ({ pag
   await expect(page.locator('main h2').first()).toHaveCSS('font-family', /^"DM Sans"/);
 });
 
-test('footer shows the Floppy wordmark, credits the Blender films and links to artwork credits', async ({ page }) => {
+test('footer shows the Floppy wordmark and links to detailed artwork credits', async ({ page }) => {
   await page.goto('/');
   const footer = page.getByRole('contentinfo');
   await expect(footer.getByRole('img', { name: 'Floppy' })).toBeVisible();
   await expect(footer).toContainText('Blender Foundation');
-  await expect(footer).toContainText('CC BY');
-  await expect(footer.getByRole('link', { name: 'Artwork credits' })).toHaveAttribute('href', '/artwork/credits.html');
+  await expect(footer).not.toContainText('Local streaming prototype');
+  const credits = footer.getByRole('link', { name: 'Artwork credits' });
+  await expect(credits).toHaveAttribute('href', '/artwork/credits.html');
+  const [creditsPage] = await Promise.all([page.waitForEvent('popup'), credits.click()]);
+  await expect(creditsPage.getByRole('heading', { name: 'Artwork credits' })).toBeVisible();
+  await expect(creditsPage.getByRole('main')).toContainText('CC BY');
+  const back = creditsPage.getByRole('link', { name: 'Back to catalogue' });
+  await back.hover();
+  await expect(back).toHaveCSS('color', 'rgb(205, 241, 0)');
 });
