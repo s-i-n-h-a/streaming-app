@@ -47,13 +47,33 @@ test('viewers can switch subtitle language while captions are on', async ({ page
   await page.goto('/');
   await page.getByRole('button', { name: 'Watch', exact: true }).click();
   await page.getByRole('button', { name: 'Playback settings' }).click();
-  await expect(page.getByRole('dialog', { name: 'Playback settings' }).getByText('Subtitles')).toHaveCount(0);
+  const playback = page.getByRole('dialog', { name: 'Playback settings' });
+  await expect(playback.getByText('Subtitles')).toHaveCount(0);
+  await expect(playback.getByText(/Playing at \d+p/)).toHaveCount(0);
+  await expect(playback.getByText('Changes apply right away', { exact: false })).toHaveCount(0);
+  await expect(playback.getByRole('heading').locator('..')).toHaveCSS('border-bottom-width', '0px');
+  const playbackClose = playback.getByRole('button', { name: 'Close settings' });
+  await expect(playbackClose).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(playbackClose).toHaveCSS('border-top-width', '0px');
+  await playbackClose.click();
   await page.getByRole('button', { name: 'Subtitle and accessibility settings' }).click();
   const panel = page.getByRole('dialog', { name: 'Language and accessibility' });
-  await panel.getByRole('switch', { name: 'Subtitles', exact: true }).click();
-  await expect(panel.getByRole('switch', { name: 'Subtitles', exact: true })).toBeChecked();
-  await panel.getByLabel('Subtitle language').selectOption('pt');
-  await expect(panel.getByLabel('Subtitle language')).toHaveValue('pt');
+  await expect(panel.getByRole('heading', { name: 'Language and accessibility', exact: true }).locator('..')).toHaveCSS('border-bottom-width', '0px');
+  for (const section of await panel.locator('section').all()) {
+    await expect(section).toHaveCSS('border-top-width', '0px');
+  }
+  const close = panel.getByRole('button', { name: 'Close language and accessibility' });
+  await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(close).toHaveCSS('border-top-width', '0px');
+  await expect(panel.getByRole('combobox', { name: 'Audio language', exact: true })).toBeEnabled();
+  await panel.getByRole('combobox', { name: 'Audio language', exact: true }).click();
+  await expect(panel.getByRole('combobox', { name: 'Audio language', exact: true }).locator('option')).toHaveText('Original audio');
+  const subtitles = panel.getByRole('combobox', { name: 'Subtitle language', exact: true });
+  await expect(subtitles).toHaveValue('none');
+  await expect(subtitles.locator('option')).toHaveText(['None', 'English', 'Português']);
+  await expect(panel.getByRole('switch', { name: 'Subtitles', exact: true })).toHaveCount(0);
+  await subtitles.selectOption('pt');
+  await expect(subtitles).toHaveValue('pt');
   await expect(page.locator('video track')).toHaveAttribute('srclang', 'pt');
   await expect.poll(() => page.locator('video track').evaluate(track => track.track.mode)).toBe('hidden');
 });

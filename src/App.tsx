@@ -268,10 +268,9 @@ export default function App() {
   const [activeVideoHeight, setActiveVideoHeight] = useState(0);
   const [captionSize, setCaptionSize] = useState('Medium');
   const [qualityNotice, setQualityNotice] = useState('');
-  const [captions, setCaptions] = useState(false);
   const [autoCaptions, setAutoCaptions] = useState(false);
   const [captionError, setCaptionError] = useState<string | null>(null);
-  const [captionLanguage, setCaptionLanguage] = useState('en');
+  const [captionLanguage, setCaptionLanguage] = useState('none');
   const [activeCaption, setActiveCaption] = useState('');
   const captionTrackRef = useRef<HTMLTrackElement | null>(null);
   const [playerFullscreen, setPlayerFullscreen] = useState(false);
@@ -355,9 +354,10 @@ export default function App() {
   const captionTracks = mediaEntry?.captionTracks?.length ? mediaEntry.captionTracks
     : mediaEntry?.captions ? [{ language: 'en', label: 'English', url: mediaEntry.captions }] : [];
   const selectedCaption = captionTracks.find(track => track.language === captionLanguage) ?? captionTracks[0];
+  const subtitlesOff = captionLanguage === 'none';
   const captionSource = selectedCaption?.url;
-  const hasCaptions = Boolean(captionSource && captionError !== captionSource);
-  const captionsVisible = captions && hasCaptions;
+  const hasCaptions = captionTracks.some(track => track.url !== captionError);
+  const captionsVisible = !subtitlesOff && Boolean(captionSource && captionSource !== captionError);
   const noise = useNoiseCaptionPrompt(playerOpen && hasCaptions ? selected.id : null, autoCaptions, playing && !captionsVisible);
 
   useEffect(() => {
@@ -433,7 +433,7 @@ export default function App() {
     }
     resumeRef.current = null;
     setQualityNotice('');
-    setCaptions(false);
+    setCaptionLanguage('none');
     setCaptionError(null);
     if (playerOpen && previous && sameSource) {
       previous.currentTime = 0;
@@ -635,10 +635,20 @@ export default function App() {
     if (media) { media.volume = next / 100; media.muted = next === 0; }
   };
 
-  const toggleCaptions = () => {
-    if (!hasCaptions) return;
+  const changeSubtitleLanguage = (language: string) => {
+    setCaptionError(null);
+    setCaptionLanguage(language);
     noise.dismiss();
-    setCaptions(!captions);
+  };
+
+  const enableSubtitles = () => {
+    const track = captionTracks.find(item => item.url !== captionError);
+    if (track) changeSubtitleLanguage(track.language);
+  };
+
+  const toggleCaptions = () => {
+    if (captionsVisible) changeSubtitleLanguage('none');
+    else enableSubtitles();
   };
 
   const toggleLibrary = (id: string) => {
@@ -720,7 +730,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [playerOpen, playing, muted, captions, hasCaptions, selected, selectedEpisode, episodePicker]);
+  }, [playerOpen, playing, muted, captionLanguage, captionError, captionSource, hasCaptions, selected, selectedEpisode, episodePicker]);
 
   const viewKey = detail?.id ?? (accountOpen ? (accountTab === 'Membership' ? 'membership' : 'account') : listView || section);
   const previousView = useRef(viewKey);
@@ -1032,7 +1042,7 @@ export default function App() {
                   </div>
                   <div className="mt-4 flex flex-wrap justify-end gap-2">
                     <button type="button" className="action-secondary min-h-10 px-4 py-2 text-sm font-bold" onClick={noise.dismiss}>Not now</button>
-                    <button type="button" className="action-primary min-h-10 px-4 py-2 text-sm font-bold" onClick={() => { setCaptions(true); noise.dismiss(); }}>Turn on subtitles</button>
+                    <button type="button" className="action-primary min-h-10 px-4 py-2 text-sm font-bold" onClick={enableSubtitles}>Turn on subtitles</button>
                   </div>
                 </section>}
 
@@ -1084,12 +1094,12 @@ export default function App() {
                 <div className="flex items-center justify-between gap-3 px-4 pt-3"><h2 id="subtitle-settings-title" className="font-black">Language and accessibility</h2><CloseButton label="Close language and accessibility" onClick={closePlayerPanel} /></div>
                 <div className="space-y-5 p-4">
                   <section>
-                    <div className="flex items-center justify-between gap-4"><h3 className="text-sm font-bold">Subtitles</h3><Switch label="Subtitles" checked={captionsVisible} onChange={toggleCaptions} disabled={!hasCaptions} dark /></div>
-                    {captionTracks.length > 1 && <label className="mt-3 block text-xs font-semibold">Subtitle language
-                      <select value={selectedCaption.language} onChange={(event) => { setCaptionLanguage(event.target.value); setCaptionError(null); }} className="mt-1 h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                    <label className="block text-xs font-semibold">Subtitle language
+                      <select value={captionsVisible ? selectedCaption.language : 'none'} onChange={event => changeSubtitleLanguage(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                        <option value="none">None</option>
                         {captionTracks.map(track => <option key={track.language} value={track.language}>{track.label}</option>)}
                       </select>
-                    </label>}
+                    </label>
                     {hasCaptions ? <label className="mt-3 block text-xs font-semibold">Subtitle size
                       <select value={captionSize} onChange={(event) => setCaptionSize(event.target.value)} className="mt-1 h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
                         <option>Small</option><option>Medium</option><option>Large</option>
