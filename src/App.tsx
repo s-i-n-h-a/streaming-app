@@ -679,12 +679,6 @@ export default function App() {
     else enableSubtitles();
   };
 
-  const toggleLibrary = (id: string) => {
-    const item = content.find(title => title.id === id);
-    if (item) setCollectionPrompt(item);
-    setLibrary((current) => current.includes(id) ? current : [...current, id]);
-  };
-
   const openLibraryView = (explore: boolean) => {
     const url = new URL(window.location.href);
     url.searchParams.delete('collection');
@@ -855,7 +849,7 @@ export default function App() {
                   </dl>
                 </div>
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339]">
-                  <div className="flex items-center justify-between border-b border-[#eeeeee]/25 p-5"><div><h2 className="text-xl font-black">Your family</h2><p className="mt-1 text-xs leading-5 text-[#eeeeee]/75">Manage your family profiles.</p></div>{profiles.length < 5 && <button onClick={() => setProfiles((current) => [...current, { id: Date.now(), name: `Profile ${current.length + 1}`, child: false }])} className="border border-[#eeeeee]/25 bg-[#003339] px-4 py-2 text-xs font-bold text-[#eeeeee] hover:bg-[#003339] hover:text-[#eeeeee]">Add profile</button>}</div>
+                  <div className="flex items-center justify-between border-b border-[#eeeeee]/25 p-5"><div><h2 className="text-xl font-black">Your family</h2><p className="mt-1 text-xs leading-5 text-[#eeeeee]/75">Manage your family profiles.</p></div>{profiles.length < 5 && <button onClick={() => setProfiles((current) => [...current, { id: Date.now(), name: `Profile ${current.length + 1}`, child: false }])} className="inline-flex items-center gap-1 border border-[#eeeeee]/25 bg-[#003339] px-4 py-2 text-xs font-bold text-[#eeeeee]">Add profile</button>}</div>
                   <div className="divide-y divide-[#eeeeee]/10">
                     {profiles.map((profile) => (
                       <div key={profile.id} className="p-5">
@@ -918,7 +912,7 @@ export default function App() {
                   ) : (
                     <button onClick={() => requestPlayback(detail)} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> Watch</button>
                   )}
-                  <button onClick={() => toggleLibrary(detail.id)} aria-label={library.includes(detail.id) ? 'Manage saved title and collections' : 'Save to library'} title={library.includes(detail.id) ? 'Manage collections' : undefined} className={`action-secondary flex h-11 items-center justify-center gap-2 self-center text-xs font-bold ${library.includes(detail.id) ? 'w-11 border-[#cdf100] text-[#cdf100]' : 'px-4'}`}><Icon name="bookmark" size={17} />{!library.includes(detail.id) && <span>Save to library</span>}</button>
+                  <button onClick={() => { if (library.includes(detail.id)) setLibrary(current => current.filter(id => id !== detail.id)); else { setLibrary(current => [...current, detail.id]); setCollectionPrompt(detail); } }} aria-pressed={library.includes(detail.id)} className="action-secondary flex min-h-11 items-center gap-2 px-4 text-xs font-bold"><Icon name={library.includes(detail.id) ? 'check' : 'bookmark'} size={17} />{library.includes(detail.id) ? 'Saved to library' : 'Save to library'}</button>
                 </div>
               </div>
             </div>
@@ -929,7 +923,7 @@ export default function App() {
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
             <button type="button" onClick={() => openLibraryView(false)} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> My Library</button>
             <h1 className="mb-8 text-4xl font-black tracking-[-0.05em]">Explore collections</h1>
-            <Collections mode="explore" query={query} titles={content} posterImages={posterImages} onOpenTitle={(item) => { const match = content.find(title => title.id === item.id); if (match) openDetails(match); }} />
+            <Collections mode="explore" query={query} titles={watchedContent} libraryIds={library} recentIds={activity.map(entry => entry.id)} posterImages={posterImages} onOpenTitle={(item) => { const match = content.find(title => title.id === item.id); if (match) openDetails(match); }} />
           </section>
         ) : listView ? (
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
@@ -980,8 +974,8 @@ export default function App() {
                   )}
                 </div>
               )}
-              {section === 'My Library' && (!query || collectionOpen) && <Collections onSelectionChange={setCollectionOpen} titles={content} posterImages={posterImages} onOpenTitle={(item) => { const match = content.find(title => title.id === item.id); if (match) openDetails(match); }} />}
-              {section === 'My Library' && !collectionOpen && !query && <button type="button" onClick={() => openLibraryView(true)} className="library-discovery mb-12 -mt-4 flex min-h-36 w-full items-center justify-between gap-5 rounded-2xl border border-[#eeeeee]/20 px-7 py-8 text-left shadow-lg transition-transform hover:-translate-y-0.5 sm:min-h-40 sm:px-10"><span><span className="block text-2xl font-bold text-[#eeeeee]">Find your next watch</span><span className="mt-1 block text-sm text-[#eeeeee]/75">Browse collections shared by other viewers for fresh ideas.</span></span><Chevron /></button>}
+              {section === 'My Library' && (!query || collectionOpen) && <Collections onSelectionChange={setCollectionOpen} titles={watchedContent} libraryIds={library} recentIds={activity.map(entry => entry.id)} posterImages={posterImages} onOpenTitle={(item) => { const match = content.find(title => title.id === item.id); if (match) openDetails(match); }} />}
+              {section === 'My Library' && !collectionOpen && !query && <button type="button" onClick={() => openLibraryView(true)} className="library-discovery mb-12 -mt-4 flex min-h-36 w-full items-center justify-between gap-5 rounded-2xl border border-[#cdf100]/65 px-7 py-8 text-left shadow-lg transition-transform hover:-translate-y-0.5 sm:min-h-40 sm:px-10"><span><span className="block text-xs font-black uppercase tracking-[0.18em] text-[#cdf100]">Discover</span><span className="mt-2 block text-2xl font-bold text-[#eeeeee]">Find your next watch</span><span className="mt-1 block text-sm text-[#eeeeee]/75">Browse collections shared by other viewers for fresh ideas.</span></span><Chevron /></button>}
               {section === 'My Library' ? (!collectionOpen && (
                 <section>
                   <h2 className="mb-5 text-2xl font-black">Saved titles</h2>
