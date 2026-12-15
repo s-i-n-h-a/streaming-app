@@ -207,13 +207,15 @@ def legacy_file(kind, quality):
 
 def variants(source, generation):
     base = f'/media/hls/{generation}'
+    bundle = PROCESSED / generation
     entries = {}
     for profile in PROFILES[source.kind]:
         filename = progressive_name(source.kind)
-        size = file_size(PROCESSED / generation / profile / filename)
+        size = file_size(bundle / profile / filename)
         if size is not None:
+            playlist = f'{profile}.m3u8' if (bundle / f'{profile}.m3u8').is_file() else f'{profile}/index.m3u8'
             entries[profile] = {
-                'playlist': f'{base}/{profile}/index.m3u8',
+                'playlist': f'{base}/{playlist}',
                 'file': f'{base}/{profile}/{filename}',
                 'bytes': size,
             }
@@ -234,6 +236,8 @@ def describe(source, include_metadata=False):
         'adaptive': f'/media/hls/{generation}/master.m3u8'
         if (PROCESSED / generation / 'master.m3u8').is_file() else None,
     }
+    if source.kind == 'video' and (PROCESSED / generation / 'audio-1' / 'index.m3u8').is_file():
+        entry['alternateAudio'] = True
     if source.demo:
         entry['versions'] = {}
         for quality in LEGACY_FILES[source.kind]:

@@ -394,8 +394,8 @@ export default function App() {
   const activeProfile = adaptive && activeVideoHeight ? `${activeVideoHeight}p` : profile;
   const selectedBytes = mediaEntry?.renditions?.[activeProfile]?.bytes ?? mediaEntry?.versions?.[legacyQuality]?.bytes;
   const ready = playerOpen && catalog !== null;
-  useMediaPlayback(videoRef, ready ? playlist : null,
-    ready ? file : null, resumeRef, setQualityNotice, setPlaying);
+  const { audioTracks, audioTrack, selectAudioTrack } = useMediaPlayback(videoRef, ready ? playlist : null,
+    ready ? file : null, resumeRef, setQualityNotice, setPlaying, selected.id, Boolean(mediaEntry?.alternateAudio));
 
   useEffect(() => {
     const request = new AbortController();
@@ -1093,6 +1093,11 @@ export default function App() {
               <div id="subtitle-settings" role="dialog" aria-labelledby="subtitle-settings-title" style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-20">
                 <div className="flex items-center justify-between gap-3 px-4 pt-3"><h2 id="subtitle-settings-title" className="font-black">Language and accessibility</h2><CloseButton label="Close language and accessibility" onClick={closePlayerPanel} /></div>
                 <div className="space-y-5 p-4">
+                  <label className="block text-xs font-semibold">Audio language
+                    <select value={audioTrack} onChange={event => selectAudioTrack(Number(event.target.value))} className="mt-1 h-10 w-full rounded-lg border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
+                      {audioTracks.length ? audioTracks.map((label, index) => <option value={index} key={index}>{label}</option>) : <option value={0}>Original audio</option>}
+                    </select>
+                  </label>
                   <section>
                     <label className="block text-xs font-semibold">Subtitle language
                       <select value={captionsVisible ? selectedCaption.language : 'none'} onChange={event => changeSubtitleLanguage(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">

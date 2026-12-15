@@ -16,7 +16,11 @@ MEDIA_TYPES = {
     '.m4a': 'audio/mp4',
 }
 GENERATION = re.compile(r'(?:demo-(?:video|audio)-\d+|local-(?:video|audio)-[0-9a-f]{24}-[0-9a-f]{12})')
-ASSET = re.compile(r'(?:master\.m3u8|(?:720p|480p|360p|best|save-data)/(?:index\.m3u8|segment_\d+\.ts|stream\.(?:mp4|m4a)))')
+ASSET = re.compile(
+    r'(?:(?:master|720p|480p|360p)\.m3u8'
+    r'|(?:720p|480p|360p|best|save-data)/(?:index\.m3u8|segment_\d+\.ts|stream\.(?:mp4|m4a))'
+    r'|audio-\d+/(?:index\.m3u8|segment_\d+\.ts))'
+)
 
 
 @media_api.get('/api/catalog')
