@@ -806,13 +806,16 @@ export default function App() {
           <>
             {section === 'Home' && !query && (
               <section>
-                <div className="hero-bloom relative overflow-hidden bg-[#003339] text-[#eeeeee] shadow-2xl">
-                  {posterImages[content[0].id] && <Artwork cover={posterImages[content[0].id]} className="absolute inset-0 size-full opacity-65" />}
-                  <div className="hero-fade absolute inset-0" aria-hidden="true" />
+                <div className="hero-bloom relative overflow-hidden text-[#eeeeee]">
+                  <div className="hero-artwork pointer-events-none absolute inset-0" aria-hidden="true">
+                    {posterImages[content[0].id] && <Artwork cover={posterImages[content[0].id]} className="absolute inset-0 size-full opacity-65" />}
+                    <div className="hero-fade absolute inset-0" />
+                  </div>
                   <div className="relative z-10 mx-auto flex min-h-[680px] max-w-[1320px] items-end px-6 pt-24 sm:min-h-[740px] sm:px-12 lg:px-16">
-                    <div className="max-w-2xl py-12 sm:py-16">
+                    <div className="max-w-2xl pb-20 pt-10 sm:pb-24 sm:pt-12">
+                      <p className="mb-4 font-sans text-xs font-bold uppercase tracking-[0.18em] text-[#cdf100] sm:text-sm">Movie of the week</p>
                       <h1 className="text-[clamp(2.6rem,6vw,5.75rem)] font-black uppercase leading-[0.96] tracking-[-0.04em]">{content[0].title}</h1>
-                      <p className="mt-6 max-w-sm text-sm leading-6 text-[#eeeeee]/85 sm:text-base">{content[0].description}</p>
+                      <p className="mt-6 text-xs leading-6 text-[#eeeeee]/85 min-[380px]:text-sm sm:text-base">{content[0].description ?? content[0].synopsis}</p>
                       <div className="mt-8 flex flex-wrap items-center gap-3">
                         {bunny ? (
                           <button onClick={() => openPlayer(content[0])} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-bold"><Icon name="play" size={18} /> Watch</button>
@@ -821,7 +824,7 @@ export default function App() {
                         ) : (
                           <a href={publisherLinks[content[0].id]} target="_blank" rel="noreferrer" className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-bold"><Icon name="play" size={18} /> Watch</a>
                         )}
-                        <button onClick={() => openDetails(content[0])} className="action-secondary px-6 py-3.5 text-sm font-bold">More info</button>
+                        <button onClick={() => openDetails(content[0])} className="px-3 py-3.5 text-sm font-bold text-[#eeeeee] underline decoration-[#eeeeee]/40 underline-offset-4 hover:text-[#cdf100] hover:decoration-[#cdf100]">More info</button>
                       </div>
                     </div>
                   </div>
