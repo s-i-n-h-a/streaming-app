@@ -180,6 +180,9 @@ export default function App() {
     } catch { /* Continue with the prototype's initial saved titles. */ }
     return ['vid-03'];
   });
+  const [watchPositions, setWatchPositions] = useState<Record<string, { time: number; duration: number }>>(() => {
+    try { return JSON.parse(localStorage.getItem('watch-positions') || '{}'); } catch { return {}; }
+  });
   const [activity, setActivity] = useState<ActivityEntry[]>(() => {
     try { return parseActivity(localStorage.getItem('viewing-activity')); } catch { return []; }
   });
@@ -314,6 +317,10 @@ export default function App() {
   }, [activity]);
 
   useEffect(() => {
+    try { localStorage.setItem('watch-positions', JSON.stringify(watchPositions)); } catch { /* Storage may be unavailable. */ }
+  }, [watchPositions]);
+
+  useEffect(() => {
     try { localStorage.setItem('saved-library', JSON.stringify(library)); } catch { /* Storage may be unavailable. */ }
   }, [library]);
 
@@ -332,14 +339,18 @@ export default function App() {
     }
   }, [section]);
 
-  const sectionItems = content.filter((item) =>
+  const watchedContent = useMemo(() => content.map(item => {
+    const position = watchPositions[item.id];
+    return { ...item, progress: position?.duration ? Math.round(position.time / position.duration * 100) : 0 };
+  }), [content, watchPositions]);
+  const sectionItems = watchedContent.filter((item) =>
     section === 'Home' ||
     (section === 'Movies' && item.category === 'Film') ||
     (section === 'Series' && item.category === 'Series') ||
     (section === 'My Library' && library.includes(item.id))
   );
   const genreOptions = ['All genres', ...Array.from(new Set([...(genresBySection[section] ?? []), ...sectionItems.map((item) => item.genre)])).sort()];
-  const available = sectionItems.filter((item) => {
+  const available = watchedContent.filter((item) => {
     const matchesSection =
       section === 'Home' ||
       (section === 'Movies' && item.category === 'Film') ||
@@ -432,6 +443,10 @@ export default function App() {
       setActiveVideoHeight(0);
     }
     resumeRef.current = null;
+    if (!playerOpen || !sameSource) {
+      const saved = watchPositions[item.id];
+      if (saved && saved.time > 0 && saved.time < saved.duration - 10) resumeRef.current = { time: saved.time, playing: true };
+    }
     setQualityNotice('');
     setCaptionLanguage('none');
     setCaptionError(null);
@@ -572,6 +587,15 @@ export default function App() {
 
   const updateMediaTime = (media: HTMLMediaElement) => {
     setMediaTime(media.currentTime * 1000);
+    if (Number.isFinite(media.duration) && media.duration > 0) {
+      const time = media.currentTime;
+      const duration = media.duration;
+      setWatchPositions(current => {
+        const previous = current[selected.id];
+        if (previous && Math.abs(previous.time - time) < 1 && previous.duration === duration) return current;
+        return { ...current, [selected.id]: { time, duration } };
+      });
+    }
   };
 
   const updateMediaDuration = (media: HTMLMediaElement) => {
@@ -907,7 +931,7 @@ export default function App() {
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
             <button onClick={() => setListView('')} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> Back</button>
             <h1 className="mb-8 text-4xl font-black tracking-[-0.05em]">{listView}</h1>
-            <div className="flex flex-wrap gap-5">{(available).map((item) => renderCard(item, listView === 'Continue watching', false, 'h2'))}</div>
+            <div className="flex flex-wrap gap-5">{(listView === 'Continue watching' ? available.filter(item => item.progress > 0 && item.progress < 95) : available).map((item) => renderCard(item, listView === 'Continue watching', false, 'h2'))}</div>
           </section>
         ) : (
           <>
@@ -963,7 +987,7 @@ export default function App() {
                 <>{renderShelf(`Search results for “${query}”`, available)}</>
               ) : available.length ? (
                 <>
-                  {renderShelf('Continue watching', available.filter((item) => item.progress > 20), true, section === 'Home')}
+                  {renderShelf('Continue watching', available.filter(item => item.progress > 0 && item.progress < 95), true, section === 'Home')}
                   {renderShelf('Most popular', [...available].reverse(), false, section === 'Home')}
                   {renderShelf('Recommended for you', available.slice(1).concat(available.slice(0, 1)), false, section === 'Home')}
                 </>
@@ -1020,7 +1044,7 @@ export default function App() {
                   onTimeUpdate={(event) => updateMediaTime(event.currentTarget)}
                   onPlay={() => { setPlaying(true); recordViewing(); }}
                   onPause={() => setPlaying(false)}
-                  onEnded={() => setPlaying(false)}
+                  onEnded={() => { setPlaying(false); setWatchPositions(current => { const next = { ...current }; delete next[selected.id]; return next; }); }}
                 >
                   {captionSource && <track key={captionSource} ref={captionTrackRef} kind="captions" label={selectedCaption.label} srcLang={selectedCaption.language} src={captionSource}
                     onError={() => { setCaptionError(captionSource); noise.dismiss(); setQualityNotice('Subtitles could not be loaded.'); }} />}
