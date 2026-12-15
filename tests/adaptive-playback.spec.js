@@ -12,17 +12,18 @@ async function playWithConnection(page, downloadBytesPerSecond) {
 
   const completedSegments = [];
   page.on('response', response => {
-    const match = response.url().match(/\/media\/hls\/demo-video-\d+\/(360p|480p|720p)\/segment_\d+\.ts/);
+    const match = response.url().match(/\/media\/hls\/[^/]+\/(360p|480p|720p)\/segment_\d+\.ts/);
     if (match && response.ok()) completedSegments.push(match[1]);
   });
 
   await page.goto('/');
-  await page.getByRole('button', { name: 'View Color and Motion' }).first().click();
+  await page.getByRole('button', { name: 'View Big Buck Bunny' }).first().click();
   await page.getByRole('button', { name: 'Watch', exact: true }).click();
   const player = page.locator('video');
   await expect(player).toBeVisible();
   await page.getByRole('button', { name: 'Playback settings' }).click();
-  await expect(page.locator('select').filter({ has: page.locator('option[value="auto"]') })).toHaveValue('auto');
+  await expect(page.getByLabel('Video quality')).toHaveValue('auto');
+  await expect(page.getByRole('dialog', { name: 'Playback settings' }).getByText(/Playing at \d+p/)).toHaveCount(0);
   return { player, completedSegments };
 }
 
@@ -43,7 +44,7 @@ test('Auto can select a higher rendition on a fast connection', async ({ page })
 
 test('switching quality preserves the playback position and paused state', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'View Color and Motion' }).first().click();
+  await page.getByRole('button', { name: 'View Big Buck Bunny' }).first().click();
   await page.getByRole('button', { name: 'Watch', exact: true }).click();
   const player = page.locator('video');
   await expect.poll(() => player.evaluate(video => video.currentTime), { timeout: 30_000 }).toBeGreaterThan(2);
@@ -65,9 +66,9 @@ test('switching quality preserves the playback position and paused state', async
 });
 
 test('failed adaptive playlist falls back to the compressed file and continues playback', async ({ page }) => {
-  await page.route('**/media/hls/demo-video-*/master.m3u8', route => route.abort('failed'));
+  await page.route('**/media/hls/*/master.m3u8', route => route.abort('failed'));
   await page.goto('/');
-  await page.getByRole('button', { name: 'View Color and Motion' }).first().click();
+  await page.getByRole('button', { name: 'View Big Buck Bunny' }).first().click();
   await page.getByRole('button', { name: 'Watch', exact: true }).click();
   const player = page.locator('video');
   await expect(page.getByText('Segmented playback is unavailable. Switched to the compressed file.'))

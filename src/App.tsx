@@ -15,14 +15,18 @@ import CompressionStats from './CompressionStats';
 import Artwork from './Artwork';
 import type { Cover } from './Artwork';
 import { useNoiseCaptionPrompt } from './useNoiseCaptionPrompt';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMediaPlayback } from './mediaPlayback';
 import type { CatalogEntry, ResumePosition } from './mediaPlayback';
 
 type VideoQuality = 'auto' | '720p' | '480p' | '360p';
 type Section = 'Home' | 'Movies' | 'Series' | 'My Library' | 'Explore collections';
 type AccountTab = 'Overview' | 'Membership' | 'Devices' | 'Privacy';
-type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume';
+type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'fullscreen' | 'fullscreen-exit' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume';
+
+type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitDisplayingFullscreen?: boolean };
+const PLAYER_IDLE_MS = 3000;
+const PLAYER_NOTICE_MS = 4000;
 
 const iconPaths: Record<IconName, React.ReactNode> = {
   bookmark: <path d="M6 4h12v17l-6-4-6 4V4Z" />,
@@ -31,6 +35,8 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   check: <path d="m5 12 4 4L19 6" />,
   close: <path d="m5 5 14 14M19 5 5 19" />,
   devices: <><rect x="3" y="4" width="14" height="11" rx="1" /><path d="M8 20h4M10 15v5M19 9h2v11h-6v-3" /></>,
+  fullscreen: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />,
+  'fullscreen-exit': <path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   next: <><path d="m6 5 9 7-9 7V5Z" /><path d="M18 5v14" /></>,
   pause: <path d="M8 5v14M16 5v14" />,
@@ -124,6 +130,13 @@ const genresBySection: Partial<Record<Section, string[]>> = {
 const pillControl = 'pill-control h-10 rounded-full border border-[#eeeeee]/30 bg-transparent text-[#eeeeee]';
 
 const formatTime = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+
+const spokenTime = (ms: number) => {
+  const minutes = Math.floor(ms / 60_000);
+  const seconds = Math.floor(ms / 1000) % 60;
+  const secondsText = `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+  return minutes ? `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ${secondsText}` : secondsText;
+};
 
 export default function App() {
   const [section, setSection] = useState<Section>(() => { const params = new URLSearchParams(window.location.search); return params.has('explore') ? 'Explore collections' : params.has('collection') ? 'My Library' : 'Home'; });
@@ -246,7 +259,6 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(75);
-  const [position, setPosition] = useState(0);
   const [mediaTime, setMediaTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState(0);
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
@@ -262,8 +274,14 @@ export default function App() {
   const [captionLanguage, setCaptionLanguage] = useState('en');
   const [activeCaption, setActiveCaption] = useState('');
   const captionTrackRef = useRef<HTMLTrackElement | null>(null);
-  const playerFullscreenRef = useRef(false);
+  const [playerFullscreen, setPlayerFullscreen] = useState(false);
+  const [playerChromeVisible, setPlayerChromeVisible] = useState(true);
+  const playerChromeTimeout = useRef<number | undefined>(undefined);
+  const keyboardUsingPlayer = useRef(false);
+  const playerSurface = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const playerDialog = useRef<HTMLDialogElement>(null);
+  const episodeDialog = useRef<HTMLDialogElement>(null);
   const activeMedia = () => videoRef.current;
   const resumeRef = useRef<ResumePosition | null>(null);
   const bunny = catalog?.find(entry => !entry.demo && entry.kind === 'video' && entry.title.toLowerCase() === 'big buck bunny');
@@ -344,6 +362,7 @@ export default function App() {
 
   useEffect(() => {
     const track = captionTrackRef.current?.track;
+    const video = videoRef.current as FullscreenVideo | null;
     setActiveCaption('');
     if (!track) return;
     const updateCaption = () => {
@@ -351,10 +370,19 @@ export default function App() {
         ? Array.from(track.activeCues ?? []).map(cue => (cue as VTTCue).text).join('\n')
         : '');
     };
+    const updateCaptionMode = () => {
+      track.mode = captionsVisible ? video?.webkitDisplayingFullscreen ? 'showing' : 'hidden' : 'disabled';
+    };
     track.addEventListener('cuechange', updateCaption);
-    track.mode = captionsVisible ? 'hidden' : 'disabled';
+    video?.addEventListener('webkitbeginfullscreen', updateCaptionMode);
+    video?.addEventListener('webkitendfullscreen', updateCaptionMode);
+    updateCaptionMode();
     updateCaption();
-    return () => { track.removeEventListener('cuechange', updateCaption); };
+    return () => {
+      track.removeEventListener('cuechange', updateCaption);
+      video?.removeEventListener('webkitbeginfullscreen', updateCaptionMode);
+      video?.removeEventListener('webkitendfullscreen', updateCaptionMode);
+    };
   }, [captionsVisible, captionSource, playerOpen]);
 
   const adaptive = videoQuality === 'auto' ? mediaEntry?.adaptive : null;
@@ -393,12 +421,11 @@ export default function App() {
     const previous = activeMedia();
     setSelected(item);
     if (item.episodes) setSelectedEpisode(episode);
-    setEpisodePicker(null);
+    closeEpisodePicker();
     setPlayerOpen(true);
     setPlaying(Boolean(playerOpen && sameSource && previous && !previous.paused));
     setSettingsOpen(false);
     setAccessibilityOpen(false);
-    setPosition(0);
     setMediaTime(0);
     if (!playerOpen || !sameSource) {
       setMediaDuration(0);
@@ -415,11 +442,95 @@ export default function App() {
 
   };
 
+  useEffect(() => {
+    const dialog = playerDialog.current;
+    if (playerOpen && dialog && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.focus();
+    }
+  }, [playerOpen]);
+
+  useEffect(() => {
+    const dialog = episodeDialog.current;
+    if (episodePicker && dialog && !dialog.open) dialog.showModal();
+  }, [episodePicker]);
+
+  const closeEpisodePicker = () => {
+    episodeDialog.current?.close();
+    setEpisodePicker(null);
+  };
+
+  const activePlayerPanel = settingsOpen ? 'playback-settings' : accessibilityOpen ? 'subtitle-settings' : null;
+
+  const revealPlayerChrome = useCallback(() => {
+    window.clearTimeout(playerChromeTimeout.current);
+    setPlayerChromeVisible(true);
+    if (!playerOpen || !playing || activePlayerPanel || episodePicker) return;
+    playerChromeTimeout.current = window.setTimeout(() => {
+      if (keyboardUsingPlayer.current && playerDialog.current?.contains(document.activeElement) &&
+          document.activeElement?.matches(':focus-visible')) return;
+      setPlayerChromeVisible(false);
+    }, PLAYER_IDLE_MS);
+  }, [playerOpen, playing, activePlayerPanel, episodePicker]);
+
+  useEffect(() => {
+    revealPlayerChrome();
+    return () => window.clearTimeout(playerChromeTimeout.current);
+  }, [revealPlayerChrome]);
+
+  useEffect(() => {
+    if (!playerOpen || !qualityNotice) return;
+    const timer = window.setTimeout(() => setQualityNotice(''), PLAYER_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [playerOpen, qualityNotice]);
+
+  useEffect(() => {
+    if (!playerOpen) return;
+    const updateFullscreen = () => setPlayerFullscreen(document.fullscreenElement === playerSurface.current);
+    document.addEventListener('fullscreenchange', updateFullscreen);
+    return () => document.removeEventListener('fullscreenchange', updateFullscreen);
+  }, [playerOpen]);
+
+  const togglePlayerFullscreen = async () => {
+    const surface = playerSurface.current;
+    if (!surface) return;
+    const video = videoRef.current as FullscreenVideo | null;
+    revealPlayerChrome();
+    try {
+      if (document.fullscreenElement === surface) await document.exitFullscreen();
+      else if (document.fullscreenEnabled && surface.requestFullscreen) await surface.requestFullscreen();
+      else if (video?.webkitEnterFullscreen) video.webkitEnterFullscreen();
+      else setQualityNotice('Fullscreen is unavailable in this browser window.');
+    } catch {
+      setQualityNotice('Fullscreen could not open in this browser window.');
+    }
+  };
+
+  const revealWithPointer = () => {
+    keyboardUsingPlayer.current = false;
+    revealPlayerChrome();
+  };
+
+  useEffect(() => {
+    if (activePlayerPanel) {
+      playerDialog.current?.querySelector<HTMLButtonElement>(`#${activePlayerPanel} button`)?.focus();
+    }
+  }, [activePlayerPanel]);
+
+  const closePlayerPanel = () => {
+    if (!activePlayerPanel) return;
+    setSettingsOpen(false);
+    setAccessibilityOpen(false);
+    playerDialog.current?.querySelector<HTMLButtonElement>(`#${activePlayerPanel}-toggle`)?.focus();
+  };
+
   const closePlayer = () => {
-    if (playerFullscreenRef.current && document.fullscreenElement) {
+    if (document.fullscreenElement === playerSurface.current && playerSurface.current) {
       void document.exitFullscreen().catch(() => {});
     }
-    playerFullscreenRef.current = false;
+    playerDialog.current?.close();
+    keyboardUsingPlayer.current = false;
+    setPlayerFullscreen(false);
     setPlayerOpen(false);
     setPlaying(false);
     setSettingsOpen(false);
@@ -461,7 +572,6 @@ export default function App() {
 
   const updateMediaTime = (media: HTMLMediaElement) => {
     setMediaTime(media.currentTime * 1000);
-    setPosition(media.duration ? media.currentTime / media.duration * 100 : 0);
   };
 
   const updateMediaDuration = (media: HTMLMediaElement) => {
@@ -472,7 +582,6 @@ export default function App() {
     if (!selected.episodes || selectedEpisode >= selected.episodes) return;
     const next = selectedEpisode + 1;
     setSelectedEpisode(next);
-    setPosition(0);
     setPlaying(true);
     setQualityNotice(`Episode ${next} is now playing.`);
     const media = activeMedia();
@@ -498,9 +607,11 @@ export default function App() {
 
   const seekPlayback = (event: React.ChangeEvent<HTMLInputElement>) => {
     const next = Number(event.currentTarget.value);
-    setPosition(next);
     const media = activeMedia();
-    if (media && Number.isFinite(media.duration)) media.currentTime = next / 100 * media.duration;
+    if (media && Number.isFinite(media.duration)) {
+      media.currentTime = Math.min(next, media.duration);
+      setMediaTime(media.currentTime * 1000);
+    }
   };
 
   const skipPlayback = (seconds: number) => {
@@ -589,11 +700,12 @@ export default function App() {
     const handleKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || episodePicker) return;
       const key = event.key.toLowerCase();
       if (key === 'arrowleft' || key === 'arrowright') {
         event.preventDefault();
         skipPlayback(key === 'arrowleft' ? -10 : 10);
-      } else if (key === ' ') {
+      } else if (key === ' ' && !target.closest('button, a, summary')) {
         event.preventDefault();
         togglePlayback();
       } else if (key === 'm') {
@@ -608,7 +720,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [playerOpen, playing, muted, captions, hasCaptions, selected, selectedEpisode]);
+  }, [playerOpen, playing, muted, captions, hasCaptions, selected, selectedEpisode, episodePicker]);
 
   const viewKey = detail?.id ?? (accountOpen ? (accountTab === 'Membership' ? 'membership' : 'account') : listView || section);
   const previousView = useRef(viewKey);
@@ -869,14 +981,23 @@ export default function App() {
       {collectionPrompt && <AddToCollection titleId={collectionPrompt.id} category={collectionPrompt.category} onClose={() => setCollectionPrompt(null)} />}
 
       {playerOpen && (
-        <div className="player-screen fixed inset-0 z-50 overflow-hidden bg-[#202020] text-[#eeeeee]">
-          <header className="player-header absolute inset-x-0 top-0 z-30 flex min-h-16 items-center px-3 sm:px-8">
-            <button onClick={closePlayer} className="flex items-center gap-2 px-3 py-2 text-sm font-bold hover:bg-[#003339]"><Chevron direction="back" /> Back</button>
-            <p className="ml-6 hidden text-sm font-black sm:block">{selected.title}{selected.episodes ? ` · Episode ${selectedEpisode}` : ''}</p>
-            <button onClick={closePlayer} className="ml-auto grid size-9 place-items-center" aria-label="Close"><Icon name="close" size={20} /></button>
-          </header>
-
-          <div className="relative h-full min-h-0">
+        <dialog ref={playerDialog} aria-labelledby="player-title" onCancel={event => {
+          event.preventDefault();
+          if (activePlayerPanel) closePlayerPanel();
+          else if (playerFullscreen) void togglePlayerFullscreen();
+          else closePlayer();
+        }} className="player-screen fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#202020] text-[#eeeeee]">
+          <div ref={playerSurface} className="player-surface relative h-full min-h-0" data-controls-hidden={!playerChromeVisible || undefined}
+            onPointerMove={revealWithPointer} onPointerDown={revealWithPointer} onFocusCapture={revealPlayerChrome}
+            onKeyDownCapture={event => {
+              if (event.key === 'Tab') keyboardUsingPlayer.current = true;
+              revealPlayerChrome();
+            }}>
+            <div className="player-header absolute inset-x-0 top-0 z-30 flex min-h-16 items-center gap-4 px-3 sm:gap-10 sm:px-8">
+              <button onClick={closePlayer} className="shelf-action flex shrink-0 items-center gap-1 px-2 py-2 text-sm font-bold sm:gap-2 sm:px-3"><Chevron direction="back" /> Go back</button>
+              <p id="player-title" className="min-w-0 flex-1 truncate text-sm font-black">{selected.title}{selected.episodes ? ` · Episode ${selectedEpisode}` : ''}</p>
+              <CloseButton autoFocus label="Close" onClick={closePlayer} />
+            </div>
             <div className="flex h-full flex-col">
               <div className="player-stage relative flex flex-1 items-center justify-center overflow-hidden">
                 <video
@@ -894,20 +1015,29 @@ export default function App() {
                   {captionSource && <track key={captionSource} ref={captionTrackRef} kind="captions" label={selectedCaption.label} srcLang={selectedCaption.language} src={captionSource}
                     onError={() => { setCaptionError(captionSource); noise.dismiss(); setQualityNotice('Subtitles could not be loaded.'); }} />}
                 </video>
-                {captionsVisible && activeCaption && <div aria-label="Captions" className={`pointer-events-none absolute bottom-32 left-1/2 z-20 w-[90%] -translate-x-1/2 whitespace-pre-line text-center font-semibold text-white sm:bottom-36 ${captionSize === 'Small' ? 'text-sm' : captionSize === 'Large' ? 'text-2xl' : 'text-lg'}`}><span className="rounded bg-black/85 px-2 py-1 [box-decoration-break:clone]">{activeCaption}</span></div>}
+                {captionsVisible && activeCaption && <div aria-label="Captions" className={`player-captions pointer-events-none absolute bottom-32 left-1/2 z-20 w-[90%] -translate-x-1/2 whitespace-pre-line text-center font-semibold text-white sm:bottom-36 ${captionSize === 'Small' ? 'text-sm' : captionSize === 'Large' ? 'text-2xl' : 'text-lg'}`}><span className="rounded bg-black/85 px-2 py-1 [box-decoration-break:clone]">{activeCaption}</span></div>}
 
-                {!playing && <button onClick={togglePlayback} aria-label="Play" className="absolute inset-0 z-20 m-auto grid size-20 place-items-center rounded-full bg-[#cdf100] text-[#202020]"><Icon name="play" size={30} /></button>}
-                {qualityNotice && <button onClick={() => setQualityNotice('')} role="status" aria-live="polite" className="absolute left-1/2 top-16 z-20 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 border border-[#eeeeee]/30 bg-[#202020]/85 px-4 py-3 text-left text-xs font-semibold leading-5 shadow-xl">{qualityNotice}<span className="ml-3 text-[#eeeeee]/65">Dismiss</span></button>}
-                {noise.prompt && !captionsVisible && <section aria-label="Subtitle suggestion" className="absolute left-1/2 top-20 z-30 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl border border-[#eeeeee]/30 bg-[#202020] p-4 shadow-xl">
-                  <p role="status" className="text-sm font-bold">There’s a lot of background noise. Turn on subtitles?</p>
-                  <div className="mt-3 flex flex-wrap gap-3">
-                    <button type="button" className="action-primary px-4 py-2 text-sm font-bold" onClick={() => { setCaptions(true); noise.dismiss(); }}>Turn on subtitles</button>
-                    <button type="button" className="rounded-full border border-[#eeeeee]/30 px-4 py-2 text-sm font-bold" onClick={noise.dismiss}>Not now</button>
+                {!playing && <button onClick={togglePlayback} aria-label="Play" className="action-primary absolute inset-0 z-20 m-auto grid size-20 place-items-center rounded-full"><Icon name="play" size={30} /></button>}
+                {qualityNotice && <div className="player-notice absolute left-1/2 top-20 z-20 flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 items-center justify-between gap-3 px-4 py-3 text-xs font-semibold leading-5 shadow-xl">
+                  <p role="status">{qualityNotice}</p>
+                  <button type="button" onClick={() => setQualityNotice('')} className="p-2 text-[#eeeeee]">Dismiss</button>
+                </div>}
+                {noise.prompt && !captionsVisible && <section aria-labelledby="subtitle-suggestion-title" style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="subtitle-suggestion absolute left-1/2 top-20 z-30 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 border p-4 sm:p-5">
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#cdf100]/10 text-[#cdf100]"><Icon name="captions" size={22} /></span>
+                    <div className="min-w-0">
+                      <h2 id="subtitle-suggestion-title" className="text-base">Subtitle suggestion</h2>
+                      <p role="status" className="subtitle-suggestion-message mt-1 text-sm leading-5 text-[#eeeeee]/85">There’s a lot of background noise. Turn on subtitles?</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex flex-wrap justify-end gap-2">
+                    <button type="button" className="action-secondary min-h-10 px-4 py-2 text-sm font-bold" onClick={noise.dismiss}>Not now</button>
+                    <button type="button" className="action-primary min-h-10 px-4 py-2 text-sm font-bold" onClick={() => { setCaptions(true); noise.dismiss(); }}>Turn on subtitles</button>
                   </div>
                 </section>}
 
                 <div className="player-controls absolute inset-x-0 bottom-0 px-3 pb-3 pt-10 sm:px-8 sm:pb-5 sm:pt-20">
-                  <input type="range" min="0" max="100" step="0.1" value={position} onChange={seekPlayback} aria-label="Playback position" className="mb-2 block h-6 w-full cursor-pointer accent-white sm:mb-3" />
+                  <input type="range" min="0" max={Math.ceil(mediaDuration / 1000)} step="1" value={Math.floor(mediaTime / 1000)} onChange={seekPlayback} aria-label="Playback position" aria-valuetext={mediaDuration ? `${spokenTime(mediaTime)} of ${spokenTime(mediaDuration)}` : 'Duration unavailable'} disabled={!mediaDuration} className="mb-2 block h-6 w-full cursor-pointer accent-white sm:mb-3" />
                   <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap sm:gap-5">
                     <button onClick={togglePlayback} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} size={22} /></button>
                     <div className="flex items-center gap-2">
@@ -918,8 +1048,9 @@ export default function App() {
                     <div className="ml-auto flex items-center justify-end gap-1 sm:gap-4">
                       {selected.episodes && <button onClick={() => setEpisodePicker(selected)} className="border border-[#eeeeee]/40 px-3 py-1.5 text-[10px] font-bold uppercase">Episodes</button>}
                       {selected.episodes && <button onClick={playNextEpisode} disabled={selectedEpisode >= selected.episodes} className="flex items-center gap-2 border border-[#eeeeee]/40 px-3 py-1.5 text-[10px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-30" aria-label="Play next episode"><Icon name="next" size={15} /> Next</button>}
-                      <button onClick={() => { setAccessibilityOpen(!accessibilityOpen); setSettingsOpen(false); }} className={`grid size-9 place-items-center ${accessibilityOpen || captionsVisible ? 'bg-[#003339] text-[#eeeeee]' : 'bg-[#003339]/10 hover:bg-[#003339]/20'}`} aria-label="Subtitle and accessibility settings" aria-expanded={accessibilityOpen}><Icon name="captions" size={22} /></button>
-                      <button onClick={() => { setSettingsOpen(!settingsOpen); setAccessibilityOpen(false); }} className={`grid size-9 place-items-center bg-[#003339]/10 hover:bg-[#003339]/20 ${settingsOpen ? 'bg-[#003339] text-[#eeeeee]' : ''}`} aria-label="Playback settings" aria-expanded={settingsOpen}><Icon name="sliders" size={21} /></button>
+                      <button id="subtitle-settings-toggle" onClick={() => { setAccessibilityOpen(!accessibilityOpen); setSettingsOpen(false); }} className={`grid size-9 place-items-center ${accessibilityOpen || captionsVisible ? 'bg-[#003339] text-[#eeeeee]' : 'bg-[#003339]/10 hover:bg-[#003339]/20'}`} aria-label="Subtitle and accessibility settings" data-captions-selected={captionsVisible || undefined} aria-expanded={accessibilityOpen} aria-controls={accessibilityOpen ? 'subtitle-settings' : undefined}><Icon name="captions" size={22} /></button>
+                      <button id="playback-settings-toggle" onClick={() => { setSettingsOpen(!settingsOpen); setAccessibilityOpen(false); }} className={`grid size-9 place-items-center bg-[#003339]/10 hover:bg-[#003339]/20 ${settingsOpen ? 'bg-[#003339] text-[#eeeeee]' : ''}`} aria-label="Playback settings" aria-expanded={settingsOpen} aria-controls={settingsOpen ? 'playback-settings' : undefined}><Icon name="sliders" size={21} /></button>
+                      <button type="button" onClick={() => void togglePlayerFullscreen()} className="grid size-9 place-items-center" aria-label={playerFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}><Icon name={playerFullscreen ? 'fullscreen-exit' : 'fullscreen'} size={21} /></button>
                     </div>
                   </div>
                 </div>
@@ -927,8 +1058,8 @@ export default function App() {
             </div>
 
             {settingsOpen && (
-              <aside role="dialog" aria-label="Playback settings" className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-6">
-                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#eeeeee]/20 bg-[#202020] px-4 py-3"><div><h2 className="font-black">Playback settings</h2><p className="mt-0.5 text-[11px] text-[#eeeeee]/75">Changes apply right away</p></div><button onClick={() => setSettingsOpen(false)} className="grid size-8 place-items-center rounded-full bg-[#003339]" aria-label="Close settings"><Icon name="close" size={17} /></button></div>
+              <div id="playback-settings" role="dialog" aria-labelledby="playback-settings-title" style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-6">
+                <div className="flex items-center justify-between gap-3 px-4 pt-3"><h2 id="playback-settings-title" className="font-black">Playback settings</h2><CloseButton label="Close settings" onClick={closePlayerPanel} /></div>
                 <div className="space-y-5 p-4">
                   <label className="block">
                     <span className="mb-2 block text-xs font-bold text-[#eeeeee]/85">Video quality</span>
@@ -938,7 +1069,6 @@ export default function App() {
                       <option value="480p" disabled={!mediaEntry?.renditions?.['480p']}>480p</option>
                       <option value="360p">360p (Data saver)</option>
                     </select>
-                    {adaptive && activeVideoHeight > 0 && <span className="mt-2 block text-[11px] text-[#eeeeee]/75">Playing at {activeVideoHeight}p</span>}
                   </label>
 
                   <div className="flex items-center justify-between border border-[#eeeeee]/20 bg-[#003339] p-3">
@@ -946,12 +1076,12 @@ export default function App() {
                     <span className="text-lg font-black text-[#eeeeee]">{selectedBytes == null ? 'Unavailable' : `${(selectedBytes / 1000000).toFixed(2)} MB`}</span>
                   </div>
                 </div>
-              </aside>
+              </div>
             )}
 
             {accessibilityOpen && (
-              <aside role="dialog" aria-label="Language and accessibility" className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-20">
-                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#eeeeee]/20 bg-[#202020] px-4 py-3"><h2 className="font-black">Language & accessibility</h2><button onClick={() => setAccessibilityOpen(false)} className="grid size-8 place-items-center bg-[#003339]" aria-label="Close language and accessibility"><Icon name="close" size={17} /></button></div>
+              <div id="subtitle-settings" role="dialog" aria-labelledby="subtitle-settings-title" style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-20">
+                <div className="flex items-center justify-between gap-3 px-4 pt-3"><h2 id="subtitle-settings-title" className="font-black">Language and accessibility</h2><CloseButton label="Close language and accessibility" onClick={closePlayerPanel} /></div>
                 <div className="space-y-5 p-4">
                   <section>
                     <div className="flex items-center justify-between gap-4"><h3 className="text-sm font-bold">Subtitles</h3><Switch label="Subtitles" checked={captionsVisible} onChange={toggleCaptions} disabled={!hasCaptions} dark /></div>
@@ -966,7 +1096,7 @@ export default function App() {
                       </select>
                     </label> : <p className="mt-2 text-xs text-[#eeeeee]/75">Subtitles are unavailable for this title.</p>}
                   </section>
-                  <section className="border-t border-[#eeeeee]/20 pt-5">
+                  <section>
                     <div className="flex items-start justify-between gap-4">
                       <div><h3 className="text-sm font-bold">Noise-based subtitle suggestions</h3><p className="mt-1 text-xs text-[#eeeeee]/75">Use your microphone during playback to suggest subtitles when the room gets loud.</p></div>
                       <Switch label="Noise-based subtitle suggestions" checked={autoCaptions} onChange={setAutoCaptions} disabled={!hasCaptions && !autoCaptions} dark />
@@ -974,16 +1104,14 @@ export default function App() {
                     {noise.error && <p role="status" className="mt-3 text-xs">{noise.error}</p>}
                   </section>
                 </div>
-              </aside>
+              </div>
             )}
           </div>
-        </div>
+        </dialog>
       )}
 
       {episodePicker && (
-        <div className="fixed inset-0 z-[60] bg-[#202020]/75 backdrop-blur-sm">
-          <button className="absolute inset-0 h-full w-full cursor-default" onClick={() => setEpisodePicker(null)} aria-label="Close episode list" />
-          <section role="dialog" aria-modal="true" aria-label={`Choose an episode of ${episodePicker.title}`} className="episode-sheet absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-[28px] border-t border-[#eeeeee]/20 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-[#eeeeee] sm:p-8">
+          <dialog ref={episodeDialog} onCancel={event => { event.preventDefault(); closeEpisodePicker(); }} aria-label={`Choose an episode of ${episodePicker.title}`} style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="episode-sheet fixed inset-x-0 bottom-0 m-0 mt-auto max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-[28px] border-t border-[#eeeeee]/20 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-[#eeeeee] backdrop:bg-[#202020]/75 sm:p-8">
             <div className="mx-auto max-w-[1320px]">
               <div className="mb-7 flex flex-wrap items-start justify-between gap-5">
                 <div>
@@ -991,7 +1119,7 @@ export default function App() {
                 </div>
                 <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                   {episodePicker.category === 'Series' && <select className="h-10 rounded-full border border-[#eeeeee]/25 bg-[#003339] px-4 text-xs font-bold text-[#eeeeee]" aria-label="Select season"><option>Season 1</option></select>}
-                  <button onClick={() => setEpisodePicker(null)} className="grid size-10 place-items-center rounded-none text-[#eeeeee] hover:text-[#cdf100]" aria-label="Close episodes"><Icon name="close" size={20} /></button>
+                  <CloseButton autoFocus label="Close episodes" onClick={closeEpisodePicker} />
                 </div>
               </div>
               <div className="-mx-3 flex snap-x snap-mandatory gap-4 overflow-x-auto px-3 pb-8 pt-4">
@@ -999,7 +1127,7 @@ export default function App() {
                   const episode = index + 1;
                   const active = selected.id === episodePicker.id && selectedEpisode === episode;
                   return (
-                    <button key={episode} onClick={() => openPlayer(episodePicker, episode)} aria-current={active ? 'true' : undefined} className={`episode-card relative w-[70vw] max-w-[240px] shrink-0 snap-start rounded-2xl border p-2.5 text-left hover:z-10 sm:w-[240px] ${active ? 'border-[#cdf100] bg-[#003339] shadow-[0_0_0_1px_rgba(205,241,0,.2)]' : 'border-[#eeeeee]/20 bg-[#202020] hover:border-[#eeeeee]/55'}`}>
+                    <button key={episode} onClick={() => openPlayer(episodePicker, episode)} aria-current={active ? 'true' : undefined} className={`episode-card relative w-[70vw] max-w-[240px] shrink-0 snap-start rounded-2xl border p-2.5 text-left hover:z-10 sm:w-[240px] ${active ? 'bg-[#003339]' : 'border-[#eeeeee]/20 bg-[#202020] hover:border-[#eeeeee]/55'}`}>
                       <span className="episode-thumbnail relative block aspect-video w-full overflow-hidden rounded-xl"><span className="absolute bottom-3 left-3 rounded-full bg-[#202020]/75 px-2.5 py-1 text-[10px] font-bold text-[#eeeeee]">{active ? 'Now playing' : `Episode ${episode}`}</span></span>
                       <span className="mt-3 block px-1 text-[11px] font-medium text-[#eeeeee]/75">{42 + episode} min</span>
                       <span className="mb-1 mt-1 block truncate px-1 text-sm font-bold text-[#eeeeee]">Name of episode {episode}</span>
@@ -1008,8 +1136,7 @@ export default function App() {
                 })}
               </div>
             </div>
-          </section>
-        </div>
+          </dialog>
       )}
     </div>
   );
