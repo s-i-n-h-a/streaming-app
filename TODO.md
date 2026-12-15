@@ -2,7 +2,6 @@
 
 ## Playback and media
 
-- [ ] Add surround sound support. The current encoder downmixes audio to stereo. Preserve multichannel audio for compatible sources and players, and verify stereo fallback.
 - [ ] Correct the Family plan’s 4K and spatial audio claim. The current playback profiles top out at 720p stereo.
 - [ ] Tune video encoding for sources that are already compressed. Big Buck Bunny’s 720p HLS output was about 220 MB from a 93 MB source. Check quality as well as file size before changing the profiles.
 - [ ] Verify imported cover compression with a real cover file. Built-in artwork variants passed, but the audit checkout had no imported covers. Check that preparation generates both WebP sizes and that the browser loads them.
