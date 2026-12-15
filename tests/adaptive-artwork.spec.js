@@ -49,7 +49,7 @@ test('data saver chooses compressed artwork and local covers use their variants'
   }] }));
   await page.goto('/');
   await expect(bunnyArt(page)).toHaveAttribute('src', /-low\.webp$/);
-  const localCard = page.getByRole('button', { name: 'View Local Film' }).first();
+  const localCard = page.getByRole('article').filter({ has: page.getByRole('button', { name: 'View Local Film' }) }).first();
   await expect(localCard.locator('img')).toHaveAttribute('src', /sintel-low\.webp$/);
   await expect.poll(() => localCard.locator('img').evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
 });

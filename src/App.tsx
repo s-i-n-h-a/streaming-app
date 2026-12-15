@@ -1,4 +1,5 @@
 import Chevron from './Chevron';
+import CloseButton from './CloseButton';
 import ViewingActivity from './ViewingActivity';
 import { addActivity, parseActivity } from './activity';
 import type { ActivityEntry } from './activity';
@@ -84,7 +85,7 @@ const genresBySection: Partial<Record<Section, string[]>> = {
   Series: ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Kids', 'Mystery', 'Reality', 'Romance', 'Sci-Fi', 'Thriller'],
 };
 
-const headerControl = 'header-control glass-panel h-10 rounded-full text-[#eeeeee] focus-within:ring-2 focus-within:ring-[#cdf100] focus-within:ring-offset-2';
+const pillControl = 'pill-control h-10 rounded-full border border-[#eeeeee]/30 bg-transparent text-[#eeeeee]';
 
 const formatTime = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
@@ -97,6 +98,8 @@ export default function App() {
     return () => window.removeEventListener('scroll', updateNavigation);
   }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileDialog = useRef<HTMLDialogElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const [collectionOpen, setCollectionOpen] = useState(() => new URLSearchParams(window.location.search).has('collection'));
   const [query, setQuery] = useState('');
   const [genreFilter, setGenreFilter] = useState('All genres');
@@ -518,29 +521,35 @@ export default function App() {
     setSelectedEpisode(1);
   };
 
-  const renderCard = (item: Title, showProgress = false, horizontal = false) => (
-    <article key={item.id} className={`group w-[calc((100vw-60px)/2)] max-w-[190px] shrink-0 ${horizontal ? 'snap-start' : ''}`}>
+  const renderCard = (item: Title, showProgress = false, horizontal = false, CardHeading: 'h2' | 'h3' = 'h3') => (
+    <article key={item.id} className={`group relative w-[calc((100vw-60px)/2)] max-w-[190px] shrink-0 ${horizontal ? 'snap-start' : ''}`}>
       <div className="poster-slot relative aspect-square overflow-hidden rounded-xl">
-        <button onClick={() => openDetails(item)} className="absolute inset-0 w-full overflow-hidden rounded-none text-left" aria-label={`View ${item.title}`}>
-          {posterImages[item.id] ? <Artwork cover={posterImages[item.id]} className="absolute inset-0 size-full transition-transform duration-500 group-hover:scale-105" /> : <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-[#eeeeee]/50"><Icon name="play" size={42} /></span>}
-        </button>
-        {showProgress && <div className="absolute inset-x-0 bottom-0 h-1 bg-[#202020]/20"><div className="h-full bg-[#cdf100]" style={{ width: `${item.progress}%` }} /></div>}
+        {posterImages[item.id] ? <Artwork cover={posterImages[item.id]} className="absolute inset-0 size-full transition-transform duration-500 group-hover:scale-105" /> : <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-[#eeeeee]/50"><Icon name="play" size={42} /></span>}
+        {showProgress && <div className="absolute inset-x-0 bottom-0 h-1 overflow-hidden rounded-full bg-[#202020]/20"><div className="h-full rounded-full bg-[#cdf100]" style={{ width: `${item.progress}%` }} /></div>}
       </div>
-      <button onClick={() => openDetails(item)} className="mt-3 block w-full text-left"><h3 className="truncate font-bold tracking-tight">{item.title}</h3><p className="mt-1 truncate text-xs text-[#eeeeee]/75">{[item.year, item.genre, item.length].filter(Boolean).join(' · ')}</p></button>
+      <CardHeading className="mt-3 font-bold tracking-tight"><button onClick={() => openDetails(item)} aria-label={`View ${item.title}`} className="block w-full truncate rounded-xl text-left before:absolute before:inset-0 before:rounded-xl focus-visible:before:ring-2 focus-visible:before:ring-[#cdf100]">{item.title}</button></CardHeading>
+      <p className="mt-1 text-xs text-[#eeeeee]/75">{[item.year, item.genre, item.length].filter(Boolean).join(' · ')}</p>
     </article>
   );
 
-  const renderShelf = (title: string, items: Title[], showProgress = false, horizontal = false) => (
-    <section className="mb-14">
-      <div className="mb-5 flex items-center justify-between">
-        <h2 className="text-2xl font-black tracking-[-0.04em]">{title}</h2>
-        <button onClick={() => setListView(title)} className="px-3 py-2 text-xs font-bold text-[#eeeeee]/75 hover:bg-[#003339] hover:text-[#eeeeee]">See all</button>
-      </div>
-      <div className={horizontal ? 'flex snap-x snap-mandatory gap-5 overflow-x-auto overscroll-x-contain pb-4' : 'flex flex-wrap gap-5'}>
-        {(horizontal ? items : items.slice(0, 4)).map((item) => renderCard(item, showProgress, horizontal))}
-      </div>
-    </section>
-  );
+  const renderShelf = (title: string, items: Title[], showProgress = false, horizontal = false) => {
+    const ShelfHeading = section === 'Home' && query ? 'h1' : 'h2';
+    return (
+      <section className="mb-14">
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <ShelfHeading className={ShelfHeading === 'h1' ? 'text-4xl font-black' : 'text-2xl font-black tracking-[-0.04em]'}>{title}</ShelfHeading>
+          {items.length > 0 && <button onClick={() => setListView(title)} className="shelf-action inline-flex shrink-0 items-center gap-1.5 px-3 py-2 text-base font-bold">
+            See all <Chevron className="h-5 w-4 text-2xl" />
+          </button>}
+        </div>
+        {items.length ? (
+          <div className={horizontal ? 'flex snap-x snap-mandatory gap-5 overflow-x-auto overscroll-x-contain pb-4 pt-2' : 'flex flex-wrap gap-5'}>
+            {(horizontal ? items : items.slice(0, 4)).map((item) => renderCard(item, showProgress, horizontal, ShelfHeading === 'h1' ? 'h2' : 'h3'))}
+          </div>
+        ) : <p className="text-sm text-[#eeeeee]/75">{query ? 'No matching titles.' : 'No titles yet.'}</p>}
+      </section>
+    );
+  };
 
   useEffect(() => {
     if (!playerOpen) return;
@@ -568,9 +577,40 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKey);
   }, [playerOpen, playing, muted, captions, hasCaptions, selected, selectedEpisode]);
 
+  const viewKey = detail?.id ?? (accountOpen ? (accountTab === 'Membership' ? 'membership' : 'account') : listView || section);
+  const previousView = useRef(viewKey);
+  useEffect(() => {
+    if (previousView.current === viewKey) return;
+    previousView.current = viewKey;
+    const heading = mainRef.current?.querySelector<HTMLHeadingElement>('h1:not(.sr-only)');
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    } else {
+      mainRef.current?.focus();
+    }
+  }, [viewKey]);
+
+  const closeMobileMenu = () => {
+    mobileDialog.current?.close();
+    setMobileMenuOpen(false);
+  };
+
+  useEffect(() => {
+    const dialog = mobileDialog.current;
+    if (!mobileMenuOpen || !dialog) return;
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector<HTMLButtonElement>('.close-button')?.focus();
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    const onResize = () => { if (desktop.matches) closeMobileMenu(); };
+    desktop.addEventListener('change', onResize);
+    return () => desktop.removeEventListener('change', onResize);
+  }, [mobileMenuOpen]);
+
   return (
     <div className="app-shell min-h-screen bg-[#202020] text-[#eeeeee]">
-      <header className={`${section === 'Home' && !query && !accountOpen && !detail && !listView ? 'hero-nav' : ''} ${navScrolled ? 'nav-scrolled' : 'nav-at-top'} fixed inset-x-0 top-0 z-40 border-0 text-[#eeeeee]`}>
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-md focus:bg-[#003339] focus:px-4 focus:py-3 focus:text-[#eeeeee]">Skip to main content</a>
+      <header className={`${navScrolled ? 'nav-scrolled' : 'nav-at-top'} fixed inset-x-0 top-0 z-40 border-0 text-[#eeeeee]`}>
         <div className="mx-auto flex h-[72px] max-w-[1320px] items-center gap-2 px-5 sm:px-8 lg:gap-8">
           <a
             href="/"
@@ -587,7 +627,7 @@ export default function App() {
             className="brand-link flex shrink-0 items-center gap-2.5 lg:mr-2"
             aria-label="Floppy home"
           >
-            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="h-8 w-auto object-contain" width={28} height={32} />
+            <img src={`${import.meta.env.BASE_URL}favicon.png`} alt="" className="h-7 w-auto object-contain" width={24} height={28} />
             <img src={`${import.meta.env.BASE_URL}FLOPPY.png`} alt="" className="brand-wordmark h-[19px] w-auto object-contain" width={82} height={19} />
           </a>
           <nav className="hidden h-full items-center gap-2 lg:flex" aria-label="Primary navigation">
@@ -595,26 +635,26 @@ export default function App() {
               <button key={item} onClick={() => { if (section !== item) { const url = new URL(window.location.href); url.searchParams.delete('collection'); url.searchParams.delete('explore'); window.history.replaceState(null, '', url); } setSection(item); setQuery(''); setGenreFilter('All genres'); setDetail(null); setAccountOpen(false); setListView(''); }} aria-current={(section === item || item === 'My Library' && section === 'Explore collections') && !accountOpen ? 'page' : undefined} className="px-3 py-2 text-sm font-bold text-[#eeeeee] hover:text-[#cdf100]"><span>{item}</span></button>
             ))}
           </nav>
-          <label className={`${headerControl} ml-auto hidden w-full max-w-[220px] items-center gap-2 px-4 lg:flex`}>
+          <label className={`${pillControl} ml-auto hidden w-full max-w-[220px] items-center gap-2 px-4 lg:flex`}>
             <Icon name="search" size={17} />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} />
+            <input type="search" aria-label={section === 'Explore collections' ? 'Search collections' : 'Search titles'} value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} />
           </label>
-          <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className={`${mobileMenuOpen ? 'hidden' : 'grid'} ml-auto size-10 place-items-center rounded-none text-[#eeeeee] hover:text-[#cdf100] lg:hidden`} aria-expanded={mobileMenuOpen} aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}><Icon name={mobileMenuOpen ? 'close' : 'menu'} size={22} /></button>
-          <button onClick={() => { setAccountOpen(true); setAccountTab('Overview'); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`${headerControl} w-10 shrink-0 place-items-center text-xs font-black hover:text-[#cdf100] ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'}`} aria-label="Account settings">{profilePictures[1] ? <img src={profilePictures[1]} alt="" className="size-7 rounded-full object-cover" /> : 'A'}</button>
+          <button onClick={() => setMobileMenuOpen(true)} className="ml-auto grid size-10 place-items-center rounded-xl text-[#eeeeee] hover:text-[#cdf100] lg:hidden" aria-expanded={mobileMenuOpen} aria-controls={mobileMenuOpen ? 'mobile-navigation' : undefined} aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}><Icon name={mobileMenuOpen ? 'close' : 'menu'} size={22} /></button>
+          <button onClick={() => { setAccountOpen(true); setAccountTab('Overview'); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`${pillControl} w-10 shrink-0 place-items-center text-xs font-black hover:text-[#cdf100] ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'}`} aria-label="Account settings">{profilePictures[1] ? <img src={profilePictures[1]} alt="" className="size-7 rounded-full object-cover" /> : 'A'}</button>
         </div>
         {mobileMenuOpen && (
-          <div className="mobile-menu absolute inset-x-0 top-0 z-50 h-dvh overflow-y-auto bg-[#202020] px-7 pb-10 pt-5 shadow-2xl sm:px-10 lg:hidden">
-            <div className="flex items-center gap-3"><label className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-[#eeeeee]/25 bg-[#003339] px-4 py-3 text-[#eeeeee]"><Icon name="search" size={19} /><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') setMobileMenuOpen(false); }} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} /></label><button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation" className="grid size-11 shrink-0 place-items-center rounded-full border border-[#eeeeee]/25 bg-[#003339]"><Icon name="close" size={20} /></button></div>
-            <nav className="mt-8 grid" aria-label="Mobile navigation">
+          <dialog ref={mobileDialog} id="mobile-navigation" aria-label="Site menu" onCancel={event => { event.preventDefault(); closeMobileMenu(); }} className="mobile-menu fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] text-[#eeeeee] sm:px-10 lg:hidden">
+            <div className="flex items-center gap-3"><label className={`${pillControl} flex min-w-0 flex-1 items-center gap-2 px-4`}><Icon name="search" size={19} /><input type="search" aria-label={section === 'Explore collections' ? 'Search collections' : 'Search titles'} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') closeMobileMenu(); }} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} /></label><CloseButton label="Close navigation" onClick={closeMobileMenu} /></div>
+            <nav className="mt-8 grid justify-items-start gap-1" aria-label="Mobile navigation">
               {(['Home', 'Movies', 'Series', 'My Library'] as Section[]).map((item) => (
-                <button key={item} onClick={() => { if (section !== item) { const url = new URL(window.location.href); url.searchParams.delete('collection'); url.searchParams.delete('explore'); window.history.replaceState(null, '', url); } setSection(item); setQuery(''); setGenreFilter('All genres'); setDetail(null); setAccountOpen(false); setListView(''); setMobileMenuOpen(false); }} className={`flex items-center rounded-none border-b border-[#eeeeee]/20 py-5 text-left text-xl font-semibold hover:text-[#cdf100] ${(section === item || item === 'My Library' && section === 'Explore collections') && !accountOpen ? 'text-[#cdf100]' : 'text-[#eeeeee]'}`}><span>{item}</span></button>
+                <button key={item} onClick={() => { if (section !== item) { const url = new URL(window.location.href); url.searchParams.delete('collection'); url.searchParams.delete('explore'); window.history.replaceState(null, '', url); } setSection(item); setQuery(''); setGenreFilter('All genres'); setDetail(null); setAccountOpen(false); setListView(''); closeMobileMenu(); }} aria-current={(section === item || item === 'My Library' && section === 'Explore collections') && !accountOpen ? 'page' : undefined} className="min-h-11 py-3 text-left text-xl font-semibold text-[#eeeeee]"><span>{item}</span></button>
               ))}
             </nav>
-          </div>
+          </dialog>
         )}
       </header>
 
-      <main className={section === 'Home' && !query && !accountOpen && !detail && !listView ? '' : 'pt-[72px]'}>
+      <main ref={mainRef} id="main-content" tabIndex={-1} className={section === 'Home' && !query && !accountOpen && !detail && !listView ? '' : 'pt-[72px]'}>
         {accountOpen ? (accountTab === 'Membership' ? <MembershipPage plan={plan} onSelect={setPlan} onBack={() => setAccountTab('Overview')} /> : (
           <section className="account-page mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
             <div className="mb-8 sm:mb-10"><h1 className="text-4xl font-black tracking-[-0.05em]">Account settings</h1></div>
@@ -687,8 +727,8 @@ export default function App() {
           </section>
         )) : detail ? (
           <section className="mx-auto max-w-[1320px] px-5 py-5 sm:px-8 lg:py-7">
-            <button onClick={() => setDetail(null)} className="mb-6 flex items-center gap-2 px-3 py-2 text-sm font-bold hover:bg-[#003339]"><Chevron direction="back" /> Back to {section}</button>
-            <div className={`relative min-h-[520px] overflow-hidden rounded-[1.75rem] bg-[#003339] shadow-2xl sm:min-h-[600px]`}>
+            <button onClick={() => setDetail(null)} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> Back to {section}</button>
+            <div className="movie-detail-hero relative isolate min-h-[520px] overflow-hidden rounded-[1.75rem] bg-[#202020] sm:min-h-[600px]">
               {posterImages[detail.id] && <Artwork cover={posterImages[detail.id]} className="absolute inset-0 size-full" />}
               <div className="absolute inset-0 bg-gradient-to-r from-[#202020] via-[#202020]/75 to-transparent" />
               <div className="relative z-10 flex min-h-[520px] max-w-2xl flex-col justify-end p-6 text-[#eeeeee] sm:min-h-[600px] sm:p-12">
@@ -713,15 +753,15 @@ export default function App() {
           </section>
         ) : section === 'Explore collections' ? (
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
-            <button type="button" onClick={() => openLibraryView(false)} className="mb-6 flex items-center gap-2 text-sm font-bold text-[#eeeeee]/75 hover:text-[#cdf100]"><Chevron direction="back" /> My Library</button>
+            <button type="button" onClick={() => openLibraryView(false)} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> My Library</button>
             <h1 className="mb-8 text-4xl font-black tracking-[-0.05em]">Explore collections</h1>
             <Collections mode="explore" query={query} titles={content} posterImages={posterImages} onOpenTitle={(item) => { const match = content.find(title => title.id === item.id); if (match) openDetails(match); }} />
           </section>
         ) : listView ? (
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
-            <button onClick={() => setListView('')} className="mb-6 flex items-center gap-2 px-3 py-2 text-sm font-bold hover:bg-[#003339]"><Chevron direction="back" /> Back</button>
+            <button onClick={() => setListView('')} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> Back</button>
             <h1 className="mb-8 text-4xl font-black tracking-[-0.05em]">{listView}</h1>
-            <div className="flex flex-wrap gap-5">{available.map((item) => renderCard(item, listView === 'Continue watching'))}</div>
+            <div className="flex flex-wrap gap-5">{(available).map((item) => renderCard(item, listView === 'Continue watching', false, 'h2'))}</div>
           </section>
         ) : (
           <>
@@ -750,12 +790,17 @@ export default function App() {
               </section>
             )}
             <div className={`relative z-10 mx-auto max-w-[1320px] px-5 pb-10 sm:px-8 ${section === 'Home' && !query ? 'pt-12 sm:pt-16' : 'pt-6'}`}>
-              {section !== 'Home' && !(section === 'My Library' && collectionOpen) && (
-                <div className="mb-10 border-b border-[#eeeeee]/25 pb-6">
-                  <div className="flex flex-wrap items-end justify-between gap-4">
-                    <h1 className="text-4xl font-black tracking-[-0.05em]">{section}</h1>
-                    {(['Movies', 'Series'] as Section[]).includes(section) && <label className="flex items-center text-sm font-bold"><span className="relative inline-flex items-center"><select aria-label="Filter by genre" value={genreFilter} onChange={(event) => setGenreFilter(event.target.value)} className="appearance-none rounded-full glass-panel border border-[#eeeeee]/25 bg-[#003339] py-2 pl-4 pr-10 text-sm font-bold hover:bg-[#003339]">{genreOptions.map((genre) => <option key={genre}>{genre}</option>)}</select><Chevron direction="down" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xl" /></span></label>}
-                  </div>
+              {section !== 'Home' && (
+                <div className={section === 'My Library' && collectionOpen ? 'sr-only' : 'mb-10 flex flex-wrap items-end justify-between gap-4'}>
+                  <h1 className="text-4xl font-black tracking-[-0.05em]">{section}</h1>
+                  {(section === 'Movies' || section === 'Series') && (
+                    <label className={`${pillControl} relative inline-flex max-w-full items-center`}>
+                      <select aria-label="Filter by genre" value={genreFilter} onChange={event => setGenreFilter(event.target.value)} className="genre-select h-full max-w-full cursor-pointer appearance-none rounded-full bg-transparent pl-4 pr-11 text-sm outline-none">
+                        {genreOptions.map(genre => <option key={genre}>{genre}</option>)}
+                      </select>
+                      <Chevron direction="down" className="pointer-events-none absolute right-3 text-xl" />
+                    </label>
+                  )}
                 </div>
               )}
               {section === 'My Library' && (!query || collectionOpen) && <Collections onSelectionChange={setCollectionOpen} titles={content} posterImages={posterImages} onOpenTitle={(item) => { const match = content.find(title => title.id === item.id); if (match) openDetails(match); }} />}

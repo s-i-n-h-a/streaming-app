@@ -32,10 +32,16 @@ test('the account button matches the search field and opens account settings', a
   await page.goto('/');
   const account = page.getByRole('button', { name: 'Account settings' });
   const searchFrame = page.getByPlaceholder('Search titles').locator('..');
+  await expect(searchFrame).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(account).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   for (const property of ['background-color', 'background-image', 'border-color', 'border-radius', 'height']) {
     const searchStyle = await searchFrame.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
     await expect(account).toHaveCSS(property, searchStyle);
   }
+  await searchFrame.hover();
+  await expect(searchFrame).toHaveCSS('border-color', 'rgb(205, 241, 0)');
+  await account.hover();
+  await expect(account).toHaveCSS('border-color', 'rgb(205, 241, 0)');
   await account.click();
   await expect(page.getByRole('heading', { name: 'Account settings' })).toBeVisible();
 });
