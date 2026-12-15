@@ -22,7 +22,7 @@ import type { CatalogEntry, ResumePosition } from './mediaPlayback';
 type VideoQuality = 'auto' | '720p' | '480p' | '360p';
 type Section = 'Home' | 'Movies' | 'Series' | 'My Library' | 'Explore collections';
 type AccountTab = 'Overview' | 'Membership' | 'Devices' | 'Privacy';
-type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'download' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume';
+type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume';
 
 const iconPaths: Record<IconName, React.ReactNode> = {
   bookmark: <path d="M6 4h12v17l-6-4-6 4V4Z" />,
@@ -31,7 +31,6 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   check: <path d="m5 12 4 4L19 6" />,
   close: <path d="m5 5 14 14M19 5 5 19" />,
   devices: <><rect x="3" y="4" width="14" height="11" rx="1" /><path d="M8 20h4M10 15v5M19 9h2v11h-6v-3" /></>,
-  download: <><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 20h16" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   next: <><path d="m6 5 9 7-9 7V5Z" /><path d="M18 5v14" /></>,
   pause: <path d="M8 5v14M16 5v14" />,
@@ -171,15 +170,13 @@ export default function App() {
   const [activity, setActivity] = useState<ActivityEntry[]>(() => {
     try { return parseActivity(localStorage.getItem('viewing-activity')); } catch { return []; }
   });
-  const [downloads, setDownloads] = useState<string[]>(['vid-03']);
   const [twoStep, setTwoStep] = useState(false);
-  const [wifiDownloads, setWifiDownloads] = useState(true);
   const [autoplay, setAutoplay] = useState(true);
   const [marketing, setMarketing] = useState(false);
   const [activeDevices, setActiveDevices] = useState([
     { id: 1, name: 'Chrome on Mac', detail: 'Current device · Lisbon, PT', current: true },
     { id: 2, name: 'Living room TV', detail: 'Last active 2 hours ago', current: false },
-    { id: 3, name: 'Mia’s tablet', detail: 'Downloaded 3 titles', current: false },
+    { id: 3, name: 'Mia’s tablet', detail: 'Last active yesterday', current: false },
   ]);
   const [listView, setListView] = useState('');
   const [profiles, setProfiles] = useState<{ id: number; name: string; child: boolean }[]>(() => {
@@ -552,10 +549,6 @@ export default function App() {
     setSection(explore ? 'Explore collections' : 'My Library');
   };
 
-  const toggleDownload = (id: string) => {
-    setDownloads((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
-  };
-
   const openDetails = (item: Title) => {
     setDetail(item);
     setSelectedEpisode(1);
@@ -736,20 +729,14 @@ export default function App() {
             </details>
 
             <details open={accountTab === 'Devices'} className="group border-b border-[#eeeeee]/25 py-1">
-              <summary onClick={(event) => { event.preventDefault(); setAccountTab(accountTab === 'Devices' ? null : 'Devices'); setAccountNotice(''); }} className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-black [&::-webkit-details-marker]:hidden">Devices & downloads<Chevron direction={accountTab === 'Devices' ? 'up' : 'down'} /></summary>
+              <summary onClick={(event) => { event.preventDefault(); setAccountTab(accountTab === 'Devices' ? null : 'Devices'); setAccountNotice(''); }} className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-black [&::-webkit-details-marker]:hidden">Devices<Chevron direction={accountTab === 'Devices' ? 'up' : 'down'} /></summary>
               <div className="pb-6">
-              <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339]">
                   <div className="border-b border-[#eeeeee]/25 p-6"><h2 className="text-xl font-black">Active devices</h2><p className="mt-1 text-xs text-[#eeeeee]/75">Review devices with access to your account.</p></div>
                   <div className="divide-y divide-[#eeeeee]/10">
                     {activeDevices.map((device) => <div key={device.id} className="flex items-center gap-4 p-5"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#003339]"><Icon name="devices" /></span><div className="min-w-0 flex-1"><p className="font-black">{device.name}</p><p className="mt-1 text-xs text-[#eeeeee]/75">{device.detail}</p></div>{device.current ? <span className="text-xs font-bold">This device</span> : <button onClick={() => { setActiveDevices((current) => current.filter((item) => item.id !== device.id)); setAccountNotice(`${device.name} was signed out.`); }} className="border border-[#eeeeee]/25 px-4 py-2 text-xs font-bold hover:bg-[#003339]">Sign out</button>}</div>)}
                   </div>
                 </div>
-                <div className="space-y-6">
-                  <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><h2 className="text-xl font-black">Downloads</h2><p className="mt-2 text-sm text-[#eeeeee]/75">{downloads.length} titles · 1.8 GB used</p><div className="mt-5 h-2 overflow-hidden rounded-full bg-[#003339]"><div className="h-full w-[18%] bg-[#003339]" /></div><p className="mt-2 text-xs text-[#eeeeee]/75">Up to 25 titles on 6 devices</p></div>
-                  <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><div className="flex items-center justify-between gap-4"><div><h3 className="font-black">Wi-Fi downloads only</h3><p className="mt-1 text-xs text-[#eeeeee]/75">Avoid mobile data charges.</p></div><Switch label="Wi-Fi downloads only" checked={wifiDownloads} onChange={setWifiDownloads} /></div></div>
-                </div>
-              </div>
               </div>
             </details>
 
@@ -760,7 +747,7 @@ export default function App() {
                 <CollectionPrivacy />
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><h2 className="text-xl font-black">Playback preferences</h2><div className="mt-5 space-y-5"><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Autoplay next episode</p><p className="mt-1 text-xs text-[#eeeeee]/75">Continue series without interruption.</p></div><Switch label="Autoplay next episode" checked={autoplay} onChange={setAutoplay} /></div><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Product updates</p><p className="mt-1 text-xs text-[#eeeeee]/75">Occasional email about new features.</p></div><Switch label="Product updates" checked={marketing} onChange={setMarketing} /></div></div></div>
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><div className="flex items-start gap-4"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#003339] text-[#eeeeee] shadow-2xl"><Icon name="shield" /></span><div><h2 className="text-xl font-black">Security</h2><p className="mt-1 text-sm text-[#eeeeee]/75">Protect your account and sessions.</p></div></div><div className="mt-6 divide-y divide-[#eeeeee]/10 border-y border-[#eeeeee]/20"><div className="flex items-center justify-between py-4"><div><p className="text-sm font-bold">Password</p><p className="mt-1 text-xs text-[#eeeeee]/75">Last changed 3 months ago</p></div><button onClick={() => setAccountNotice('Password reset instructions were prepared.')} className="text-xs font-black underline">Change</button></div><div className="flex items-center justify-between py-4"><div><p className="text-sm font-bold">Two-step verification</p><p className="mt-1 text-xs text-[#eeeeee]/75">Require a code on new devices.</p></div><Switch label="Two-step verification" checked={twoStep} onChange={(enabled) => { setTwoStep(enabled); setAccountNotice(`Two-step verification ${enabled ? 'enabled' : 'disabled'}.`); }} /></div></div></div>
-                <ViewingActivity activity={activity.filter(entry => entry.category !== 'Podcast' && !entry.id.startsWith('local-audio-'))} onClear={() => setActivity([])} titleIds={content.map(item => item.id)} preferences={{ autoplay, marketing, wifiDownloads, autoCaptions }} />
+                <ViewingActivity activity={activity.filter(entry => entry.category !== 'Podcast' && !entry.id.startsWith('local-audio-'))} onClear={() => setActivity([])} titleIds={content.map(item => item.id)} preferences={{ autoplay, marketing, autoCaptions }} />
               </div>
               </div>
             </details>
@@ -782,7 +769,6 @@ export default function App() {
                     <button onClick={() => requestPlayback(detail)} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> Watch</button>
                   )}
                   <button onClick={() => toggleLibrary(detail.id)} aria-label={library.includes(detail.id) ? 'Manage saved title and collections' : 'Save to library'} title={library.includes(detail.id) ? 'Manage collections' : undefined} className={`action-secondary flex h-11 items-center justify-center gap-2 self-center text-xs font-bold ${library.includes(detail.id) ? 'w-11 border-[#cdf100] text-[#cdf100]' : 'px-4'}`}><Icon name="bookmark" size={17} />{!library.includes(detail.id) && <span>Save to library</span>}</button>
-                  {!publisherLinks[detail.id] && <button onClick={() => toggleDownload(detail.id)} aria-label={downloads.includes(detail.id) ? 'Remove download' : 'Download'} title={downloads.includes(detail.id) ? 'Remove download' : undefined} className={`action-secondary flex h-11 items-center justify-center gap-2 self-center text-xs font-bold ${downloads.includes(detail.id) ? 'w-11 border-[#cdf100] text-[#cdf100]' : 'px-4'}`}><Icon name={downloads.includes(detail.id) ? 'check' : 'download'} size={17} />{!downloads.includes(detail.id) && <span>Download</span>}</button>}
                 </div>
               </div>
             </div>
