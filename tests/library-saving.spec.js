@@ -1,5 +1,18 @@
 import { expect, test } from '@playwright/test';
 
+async function mockAccount(page, initial = {}) {
+  const viewer = { library: [], positions: {}, activity: [], preferences: {}, ...initial };
+  await page.route('**/api/account', route => route.fulfill({ json: { account: { id: 'test-account', name: 'Alex' } } }));
+  await page.route('**/api/viewer', route => route.fulfill({ json: viewer }));
+  await page.route('**/api/viewer/*', route => route.fulfill({ status: 204 }));
+  await page.route('**/api/viewer/library', route => {
+    const { id, saved } = route.request().postDataJSON();
+    viewer.library = saved ? [...new Set([...viewer.library, id])] : viewer.library.filter(title => title !== id);
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/viewer/recommendations', route => route.fulfill({ json: [] }));
+}
+
 test('saving a movie does not require a collection', async ({ page }) => {
   await page.addInitScript(() => {
     if (!sessionStorage.getItem('library-initialized')) {
@@ -14,6 +27,7 @@ test('saving a movie does not require a collection', async ({ page }) => {
     collection.items = route.request().method() === 'PUT' ? [titleId] : [];
     return route.fulfill({ json: collection });
   });
+  await mockAccount(page);
 
   await page.goto('/');
   await page.getByRole('button', { name: 'More info' }).click();
@@ -65,6 +79,10 @@ test('collection picker searches title names and filters its sources', async ({ 
     localStorage.setItem('viewing-activity', JSON.stringify([{ id: 'vid-02', title: 'Sintel', category: 'Film', genre: 'Fantasy', episode: null, playedAt: new Date().toISOString() }]));
   });
   await page.route('**/api/collections', route => route.fulfill({ json: [{ id: 'one', name: 'Favorites', description: '', items: [], isMine: true, ownerKnown: true }] }));
+  await mockAccount(page, {
+    library: ['vid-01'],
+    activity: [{ id: 'vid-02', title: 'Sintel', category: 'Film', genre: 'Fantasy', episode: null, playedAt: new Date().toISOString() }],
+  });
   await page.goto('/');
   await page.getByRole('button', { name: 'My Library', exact: true }).click();
   await page.getByRole('button', { name: 'Favorites', exact: true }).click();
@@ -88,6 +106,7 @@ test('collection picker searches title names and filters its sources', async ({ 
 
 test('library collection cards show names and a dashed create card', async ({ page }) => {
   await page.route('**/api/collections', route => route.fulfill({ json: [{ id: 'one', name: 'Favorites', description: 'Private favorites description', items: [], isMine: true, ownerKnown: true }] }));
+  await mockAccount(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'My Library', exact: true }).click();
   const discovery = page.getByRole('button', { name: /Find your next watch/ });
@@ -111,6 +130,7 @@ test('removing a collection title requires confirmation', async ({ page }) => {
   const collection = { id: 'one', name: 'Favorites', description: '', items: ['vid-02'], isMine: true, ownerKnown: true };
   await page.route('**/api/collections', route => route.fulfill({ json: [collection] }));
   await page.route('**/api/collections/one/items/vid-02', route => { collection.items = []; return route.fulfill({ json: collection }); });
+  await mockAccount(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'My Library', exact: true }).click();
   await page.getByRole('button', { name: 'Favorites', exact: true }).click();
@@ -135,6 +155,7 @@ test('removing a collection title requires confirmation', async ({ page }) => {
 
 test('series removal prompt names the title type', async ({ page }) => {
   await page.route('**/api/collections', route => route.fulfill({ json: [{ id: 'one', name: 'Series picks', description: '', items: ['vid-03'], isMine: true, ownerKnown: true }] }));
+  await mockAccount(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'My Library', exact: true }).click();
   await page.getByRole('button', { name: 'Series picks', exact: true }).click();
@@ -146,6 +167,7 @@ test('a collection card menu can remove the collection', async ({ page }) => {
   const collections = [{ id: 'one', name: 'Favorites', description: '', items: [], isMine: true, ownerKnown: true }];
   await page.route('**/api/collections', route => route.fulfill({ json: collections }));
   await page.route('**/api/collections/one', route => { collections.length = 0; return route.fulfill({ json: {} }); });
+  await mockAccount(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'My Library', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Options for Favorites' })).toHaveCount(0);
@@ -163,6 +185,7 @@ test('saving into a collection also saves the title to My Library', async ({ pag
   const collection = { id: 'favorites', name: 'Favorites', description: '', items: [], isMine: true, ownerKnown: true };
   await page.route('**/api/collections', route => route.fulfill({ json: [collection] }));
   await page.route('**/api/collections/favorites/items/*', route => { collection.items = ['vid-01']; return route.fulfill({ json: collection }); });
+  await mockAccount(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'More info' }).click();
   await page.getByRole('button', { name: 'Save to library' }).click();
@@ -177,6 +200,7 @@ test('collection page menu can edit and copy its link', async ({ page }) => {
   await page.addInitScript(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.copiedCollectionUrl = value; } } }); });
   await page.route('**/api/collections', route => route.fulfill({ json: [collection] }));
   await page.route('**/api/collections/one', route => { collection.name = 'Winter movies'; return route.fulfill({ json: collection }); });
+  await mockAccount(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'My Library', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Options for Christmas movies' })).toHaveCount(0);
@@ -203,6 +227,7 @@ test('collection page menu can edit and copy its link', async ({ page }) => {
 test('series save dialog uses series copy', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('saved-library', '[]'));
   await page.route('**/api/collections', route => route.fulfill({ json: [] }));
+  await mockAccount(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'View Caminandes' }).first().click();
   await page.getByRole('button', { name: 'Save to library' }).click();

@@ -78,6 +78,26 @@ test('viewers can switch subtitle language while captions are on', async ({ page
   await expect.poll(() => page.locator('video track').evaluate(track => track.track.mode)).toBe('hidden');
 });
 
+test('playback settings show the 1080p option when the rendition is available', async ({ page }) => {
+  await page.route('**/api/catalog?include=library', route => route.fulfill({ json: [{
+    id: 'local-video-0123456789abcdef01234567', kind: 'video', title: 'Big Buck Bunny',
+    demo: false, adaptive: null,
+    renditions: {
+      '1080p': { file: '/sample-1080.mp4', bytes: 100, playlist: '' },
+      '720p': { file: '/sample-720.mp4', bytes: 100, playlist: '' },
+    },
+  }] }));
+  await page.route('**/sample-1080.mp4', route => route.abort());
+  await page.route('**/sample-720.mp4', route => route.abort());
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Watch', exact: true }).click();
+  await page.getByRole('button', { name: 'Playback settings' }).click();
+  const quality = page.getByLabel('Video quality');
+  await expect(quality.locator('option[value="1080p"]')).toBeEnabled();
+  await quality.selectOption('1080p');
+  await expect(quality).toHaveValue('1080p');
+});
+
 test('player skips ten seconds with arrow keys, within the video bounds', async ({ page }) => {
   await page.route('**/api/catalog?include=library', route => route.fulfill({ json: [{
     id: 'local-video-0123456789abcdef01234567', kind: 'video', title: 'Big Buck Bunny',

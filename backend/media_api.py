@@ -17,8 +17,8 @@ MEDIA_TYPES = {
 }
 GENERATION = re.compile(r'(?:demo-(?:video|audio)-\d+|local-(?:video|audio)-[0-9a-f]{24}-[0-9a-f]{12})')
 ASSET = re.compile(
-    r'(?:(?:master|720p|480p|360p)\.m3u8'
-    r'|(?:720p|480p|360p|best|save-data)/(?:index\.m3u8|segment_\d+\.ts|stream\.(?:mp4|m4a))'
+    r'(?:(?:master|1080p|720p|480p|360p)\.m3u8'
+    r'|(?:1080p|720p|480p|360p|best|save-data)/(?:index\.m3u8|segment_\d+\.ts|stream\.(?:mp4|m4a))'
     r'|audio-\d+/(?:index\.m3u8|segment_\d+\.ts))'
 )
 

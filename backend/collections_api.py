@@ -1,5 +1,4 @@
 """Small shared collections store for the local prototype."""
-import hashlib
 import re
 import sqlite3
 import uuid
@@ -32,6 +31,16 @@ def db():
     conn.execute('PRAGMA foreign_keys = ON')
     with _schema_lock:
         conn.executescript('''
+        CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS account_sessions (token TEXT PRIMARY KEY, account TEXT REFERENCES accounts(id) ON DELETE CASCADE, expires REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS login_users (username TEXT PRIMARY KEY, account TEXT UNIQUE NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, password TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS login_attempts (address TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS account_preferences (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, name TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY(account, name));
+        CREATE TABLE IF NOT EXISTS account_family (account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, name TEXT NOT NULL, child INTEGER NOT NULL, PRIMARY KEY(account, name));
+        CREATE TABLE IF NOT EXISTS account_pictures (account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, revision TEXT NOT NULL, jpeg BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS account_library (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, title TEXT NOT NULL, PRIMARY KEY(account, title));
+        CREATE TABLE IF NOT EXISTS account_history (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, title TEXT NOT NULL, episode INTEGER NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, genre TEXT NOT NULL, played TEXT NOT NULL, PRIMARY KEY(account, title, episode));
+        CREATE TABLE IF NOT EXISTS account_progress (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, title TEXT NOT NULL, episode INTEGER NOT NULL, position REAL NOT NULL, duration REAL NOT NULL, PRIMARY KEY(account, title, episode));
         CREATE TABLE IF NOT EXISTS collections (
             id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -68,10 +77,8 @@ def db():
 
 
 def browser_identity():
-    token = request.headers.get('X-Collection-Token', '')
-    if not re.fullmatch(r'[0-9a-f]{64}', token):
-        return None
-    return hashlib.sha256(token.encode('ascii')).hexdigest()
+    from accounts import account_owner
+    return account_owner()
 
 
 def can_edit(row, identity):
@@ -86,8 +93,10 @@ def serialize(conn, row, identity):
 
 @collections_api.get('/api/collections')
 def list_collections():
+    identity = browser_identity()
+    if not identity:
+        return jsonify(error='Sign in to use collections.'), 401
     with db() as conn:
-        identity = browser_identity()
         rows = conn.execute('''SELECT c.* FROM collections c
             LEFT JOIN collection_visibility v ON v.owner_hash = c.owner_hash
             WHERE c.owner_hash IS NULL OR c.owner_hash = ? OR COALESCE(v.is_public, 1) = 1
@@ -99,7 +108,7 @@ def list_collections():
 def collection_privacy():
     identity = browser_identity()
     if not identity:
-        return jsonify(error='Browser storage is required.'), 400
+        return jsonify(error='Sign in to use collections.'), 401
     with db() as conn:
         if request.method == 'PUT':
             data = request.get_json(silent=True)
@@ -114,7 +123,7 @@ def collection_privacy():
 def create_collection():
     identity = browser_identity()
     if not identity:
-        return jsonify(error='Browser storage is required to create collections.'), 400
+        return jsonify(error='Sign in to create collections.'), 401
     data = request.get_json(silent=True) or {}
     if not isinstance(data, dict):
         return jsonify(error='Invalid request.'), 400
@@ -133,6 +142,9 @@ def create_collection():
 
 @collections_api.route('/api/collections/<collection_id>/items/<title_id>', methods=['PUT', 'DELETE'])
 def update_item(collection_id, title_id):
+    identity = browser_identity()
+    if not identity:
+        return jsonify(error='Sign in to update collections.'), 401
     removing_local_title = request.method == 'DELETE' and re.fullmatch(r'local-(?:video|audio)-[0-9a-f]{24}', title_id)
     if not removing_local_title and not valid_title(title_id):
         return jsonify(error='Title not found.'), 404
@@ -140,7 +152,6 @@ def update_item(collection_id, title_id):
         row = conn.execute('SELECT * FROM collections WHERE id = ?', (collection_id,)).fetchone()
         if row is None:
             return jsonify(error='Collection not found.'), 404
-        identity = browser_identity()
         if not can_edit(row, identity):
             return jsonify(error='Only the collection creator can change it.'), 403
         if request.method == 'PUT':
@@ -152,11 +163,13 @@ def update_item(collection_id, title_id):
 
 @collections_api.route('/api/collections/<collection_id>', methods=['PATCH', 'DELETE'])
 def change_collection(collection_id):
+    identity = browser_identity()
+    if not identity:
+        return jsonify(error='Sign in to update collections.'), 401
     with db() as conn:
         row = conn.execute('SELECT * FROM collections WHERE id = ?', (collection_id,)).fetchone()
         if row is None:
             return jsonify(error='Collection not found.'), 404
-        identity = browser_identity()
         if not can_edit(row, identity):
             return jsonify(error='Only the collection creator can change it.'), 403
         if request.method == 'DELETE':

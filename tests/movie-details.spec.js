@@ -62,6 +62,7 @@ test('the hero identifies the featured movie and its details show metadata and a
   await expect(page.getByRole('heading', { name: 'Big Buck Bunny', level: 1 })).toBeVisible();
 
   await page.getByRole('button', { name: 'Movies', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search titles' }).fill('Sintel');
   const sintel = page.getByRole('article').filter({ has: page.getByRole('button', { name: 'View Sintel', exact: true }) }).first();
   await expect(sintel.getByText('2010 · Fantasy · 15 min')).toBeVisible();
   await sintel.getByRole('button', { name: 'View Sintel' }).click();
@@ -71,7 +72,10 @@ test('the hero identifies the featured movie and its details show metadata and a
   await expect(detail).toHaveCSS('border-top-width', '0px');
   await expect(detail).toHaveCSS('box-shadow', 'none');
   await expect(detail).toHaveCSS('border-top-left-radius', '28px');
-  await expect(page.getByRole('button', { name: 'Post comment' })).toBeVisible();
+  await expect(page.getByText('To comment, please sign up.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign up', exact: true })).toHaveCount(0);
+  await expect(page.getByText('No comments yet. Start the conversation.', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Discussion' })).toBeVisible();
   await expect(page.getByText('2010 · Fantasy · 15 min')).toBeVisible();
   await expect(page.getByText(/Sintel nurses an injured baby dragon.*Her search takes her across harsh landscapes/)).toBeVisible();

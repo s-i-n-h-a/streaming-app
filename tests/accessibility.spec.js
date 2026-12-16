@@ -11,10 +11,15 @@ async function expectPageTitle(page, name) {
 }
 
 test('the catalogue has one page heading in Home, search, details, and collections', async ({ page }) => {
+  await page.route('**/api/account', route => route.fulfill({ json: { account: { id: 'test-account', name: 'Alex' } } }));
+  await page.route('**/api/viewer', route => route.fulfill({ json: { library: [], positions: {}, activity: [], preferences: {} } }));
+  await page.route('**/api/viewer/*', route => route.fulfill({ status: 204 }));
+  await page.route('**/api/viewer/recommendations', route => route.fulfill({ json: [] }));
   await page.route('**/api/collections', route => route.fulfill({
     json: [{ id: 'public-films', name: 'Public films', description: '', items: ['vid-01'], isMine: false, ownerKnown: true }],
   }));
   await page.goto('/');
+  await expect(page.locator('header').getByRole('button', { name: 'Account menu' })).toBeVisible();
   await expectPageTitle(page, 'Big Buck Bunny');
   await page.getByRole('searchbox', { name: 'Search titles' }).fill('Sintel');
   await expectPageTitle(page, 'Search results for “Sintel”');
@@ -23,14 +28,14 @@ test('the catalogue has one page heading in Home, search, details, and collectio
   await expect(page.getByRole('heading', { name: 'Sintel', level: 1 })).toBeFocused();
 
   await page.goto('/?explore=1&collection=public-films');
+  await expect(page).toHaveURL(/collection=public-films/);
   await expect(page.getByRole('heading', { name: 'Public films', level: 2 })).toBeVisible();
   await expectPageTitle(page, 'Explore collections');
   await expect(page.getByRole('heading', { name: 'In this collection', level: 3 })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Account settings' }).click();
-  await expectPageTitle(page, 'Account settings');
-  await page.getByRole('button', { name: 'Edit plan' }).click();
-  await expectPageTitle(page, 'Membership');
+  await page.locator('header').getByRole('button', { name: 'Account menu' }).click();
+  await expect(page.getByText('Signed in as Alex', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit plan' })).toHaveCount(0);
 });
 
 test('keyboard users can skip navigation and close the mobile menu with focus restored', async ({ page }) => {

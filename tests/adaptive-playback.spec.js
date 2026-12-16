@@ -12,7 +12,7 @@ async function playWithConnection(page, downloadBytesPerSecond) {
 
   const completedSegments = [];
   page.on('response', response => {
-    const match = response.url().match(/\/media\/hls\/[^/]+\/(360p|480p|720p)\/segment_\d+\.ts/);
+    const match = response.url().match(/\/media\/hls\/[^/]+\/(360p|480p|720p|1080p)\/segment_\d+\.ts/);
     if (match && response.ok()) completedSegments.push(match[1]);
   });
 
@@ -37,7 +37,7 @@ test('Auto uses a lower rendition on a slow connection and playback advances', a
 
 test('Auto can select a higher rendition on a fast connection', async ({ page }) => {
   const { player, completedSegments } = await playWithConnection(page, 10_000_000);
-  await expect.poll(() => completedSegments.includes('720p'), { timeout: 45_000 }).toBe(true);
+  await expect.poll(() => completedSegments.some(level => level === '1080p' || level === '720p'), { timeout: 45_000 }).toBe(true);
   await expect.poll(() => player.evaluate(video => video.currentTime), { timeout: 20_000 }).toBeGreaterThan(1);
   await expect(page.getByText('Segmented playback is unavailable', { exact: false })).toHaveCount(0);
 });
@@ -73,6 +73,6 @@ test('failed adaptive playlist falls back to the compressed file and continues p
   const player = page.locator('video');
   await expect(page.getByText('Segmented playback is unavailable. Switched to the compressed file.'))
     .toBeVisible({ timeout: 60000 });
-  await expect(player).toHaveAttribute('src', /\/720p\/stream\.mp4$/);
+  await expect(player).toHaveAttribute('src', /\/(720p|1080p)\/stream\.mp4$/);
   await expect.poll(() => player.evaluate(video => video.currentTime), { timeout: 30000 }).toBeGreaterThan(1);
 });

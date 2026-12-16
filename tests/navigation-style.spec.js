@@ -1,7 +1,14 @@
 import { expect, test } from '@playwright/test';
 
+async function mockAccount(page, positions = {}) {
+  await page.route('**/api/account', route => route.fulfill({ json: { account: { id: 'test-account', name: 'Alex' } } }));
+  await page.route('**/api/viewer', route => route.fulfill({ json: { library: [], positions, activity: [], preferences: {} } }));
+  await page.route('**/api/viewer/*', route => route.fulfill({ status: 204 }));
+  await page.route('**/api/viewer/recommendations', route => route.fulfill({ json: [] }));
+}
+
 test('See all has a larger label, a chevron, and a lime hover color', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('watch-positions', JSON.stringify({ 'vid-01': { time: 12, duration: 30 } })));
+  await mockAccount(page, { 'vid-01': { time: 12, duration: 30 } });
   await page.goto('/');
   const shelfHeading = page.getByRole('heading', { name: 'Continue watching', exact: true });
   const seeAll = shelfHeading.locator('..').getByRole('button', { name: 'See all', exact: true });
@@ -32,7 +39,9 @@ test('the navigation shows a bloom on an opaque background while scrolling', asy
 });
 
 test('catalogue section headings have no divider and genre controls match Search titles', async ({ page }) => {
+  await mockAccount(page);
   await page.goto('/');
+  await expect(page.locator('header').getByRole('button', { name: 'Account menu' })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Primary navigation' });
   const searchFrame = page.getByRole('searchbox', { name: 'Search titles' }).locator('..');
   for (const section of ['Movies', 'Series', 'My Library']) {
@@ -63,12 +72,15 @@ test('catalogue section headings have no divider and genre controls match Search
 });
 
 test('responsive catalogue and account layouts fit the viewport with unboxed Hyperbloom mobile navigation', async ({ page }) => {
+  await mockAccount(page, { 'vid-01': { time: 12, duration: 600 } });
   await page.route('**/api/collections', route => route.fulfill({ json: [{
     id: 'my-favorites', name: 'Favorites', description: 'Titles to watch again', items: ['vid-02'], isMine: true, ownerKnown: true,
   }] }));
+  await page.route('**/api/account/logout', route => route.fulfill({ status: 204 }));
   const fitViewport = () => expect.poll(() => page.evaluate(() =>
     document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await page.goto('/');
+  await expect(page.locator('header').getByRole('button', { name: 'Account menu' })).toBeVisible();
   for (const width of [320, 390, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: width < 500 ? 640 : 900 });
     const mobile = width < 1024;
@@ -96,18 +108,16 @@ test('responsive catalogue and account layouts fit the viewport with unboxed Hyp
       await menu.getByRole('button', { name: 'Close navigation' }).click();
     }
 
-    await page.getByRole('button', { name: 'Account settings', exact: true }).click();
-    const devices = page.getByRole('main').locator('summary').filter({ hasText: /^Devices/ });
-    await devices.click({ timeout: 5000 });
-    const deviceSettings = devices.locator('..');
-    await expect(deviceSettings.getByRole('heading', { name: 'Active devices' })).toBeVisible();
-    await expect(deviceSettings.getByText(/download/i)).toHaveCount(0);
+    await page.locator('header').getByRole('button', { name: 'Account menu' }).click();
+    await expect(page.getByText('Signed in as Alex', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign out of Floppy', exact: true })).toBeVisible();
+    await page.locator('header').getByRole('button', { name: 'Account menu' }).click();
     await fitViewport();
   }
 });
 
 test('continue watching cards have headroom for their hover lift', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('watch-positions', JSON.stringify({ 'vid-01': { time: 12, duration: 600 } })));
+  await mockAccount(page, { 'vid-01': { time: 12, duration: 600 } });
   await page.goto('/');
   const heading = page.getByRole('heading', { name: 'Continue watching', exact: true });
   const row = heading.locator('..').locator('..').locator('div.overflow-x-auto').first();

@@ -1,6 +1,4 @@
 """Comments, replies and likes attached to catalogue titles."""
-import hashlib
-import re
 import uuid
 from flask import Blueprint, jsonify, request
 from collections_api import db, valid_title
@@ -9,21 +7,27 @@ discussion_api = Blueprint('discussion', __name__)
 
 
 def browser_identity():
-    token = request.headers.get('X-Discussion-Token', '')
-    if not re.fullmatch(r'[0-9a-f]{64}', token):
-        return None
-    return hashlib.sha256(token.encode('ascii')).hexdigest()
+    from accounts import account_owner
+    return account_owner()
 
 
 def comment_data(conn, row, identity):
     deleted = bool(row['deleted'])
     profile = conn.execute('SELECT display_name FROM discussion_profiles WHERE owner_hash = ?', (row['owner_hash'],)).fetchone() if row['owner_hash'] else None
+    picture = None
+    owner = row['owner_hash'] or ''
+    if owner.startswith('account:') and not deleted:
+        from accounts import picture_url
+        account_id = owner.removeprefix('account:')
+        avatar = conn.execute('SELECT revision FROM account_pictures WHERE account = ?', (account_id,)).fetchone()
+        if avatar:
+            picture = picture_url(account_id, avatar['revision'])
     likes = conn.execute('SELECT COUNT(*) AS count, MAX(voter_hash = ?) AS liked FROM discussion_likes WHERE comment_id = ?', (identity, row['id'])).fetchone()
     return {'id': row['id'], 'name': profile['display_name'] if profile else row['display_name'], 'body': '' if deleted else row['body'],
             'spoiler': bool(row['spoiler']) and not deleted, 'createdAt': row['created_at'],
             'parentId': row['parent_id'], 'deleted': deleted,
             'mine': bool(identity and not deleted and row['owner_hash'] == identity),
-            'likeCount': likes['count'] if not deleted else 0,
+            'picture': picture, 'likeCount': likes['count'] if not deleted else 0,
             'liked': bool(likes['liked']) if not deleted else False}
 
 
@@ -31,11 +35,13 @@ def comment_data(conn, row, identity):
 def profile():
     identity = browser_identity()
     if not identity:
-        return jsonify(error='Browser identifier missing.'), 400
+        return jsonify(error='Sign in to manage your discussion profile.'), 401
     with db() as conn:
         if request.method == 'PUT':
             data = request.get_json(silent=True)
-            name = data.get('name') if isinstance(data, dict) else None
+            from accounts import current_account
+            user = current_account()
+            name = user['name'] if user else data.get('name') if isinstance(data, dict) else None
             if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40:
                 return jsonify(error='Enter a profile name between 1 and 40 characters.'), 400
             conn.execute('INSERT INTO discussion_profiles (owner_hash, display_name) VALUES (?, ?) ON CONFLICT(owner_hash) DO UPDATE SET display_name = excluded.display_name', (identity, name.strip()))
@@ -52,8 +58,9 @@ def comments(title_id):
         with db() as conn:
             rows = conn.execute('SELECT * FROM discussion_comments WHERE title_id = ? ORDER BY created_at DESC, rowid DESC', (title_id,)).fetchall()
             return jsonify([comment_data(conn, row, identity) for row in rows])
-    if not identity:
-        return jsonify(error='Browser identifier missing. Enable browser storage and try again.'), 400
+    from accounts import account_owner
+    if not account_owner():
+        return jsonify(error='Sign in to post a comment.'), 401
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error='Invalid request.'), 400
@@ -81,13 +88,13 @@ def comments(title_id):
 def delete_comment(title_id, comment_id):
     identity = browser_identity()
     if not identity:
-        return jsonify(error='Browser identifier missing.'), 400
+        return jsonify(error='Sign in to manage comments.'), 401
     with db() as conn:
         row = conn.execute('SELECT * FROM discussion_comments WHERE id = ? AND title_id = ?', (comment_id, title_id)).fetchone()
         if not row or row['deleted']:
             return jsonify(error='Comment not found.'), 404
         if row['owner_hash'] != identity:
-            return jsonify(error='You can only remove comments from this browser.'), 403
+            return jsonify(error='You can only remove your own comments.'), 403
         # Keep a placeholder so replies remain in their original conversation.
         conn.execute("UPDATE discussion_comments SET body = '', deleted = 1 WHERE id = ?", (comment_id,))
         conn.execute('DELETE FROM discussion_likes WHERE comment_id = ?', (comment_id,))
@@ -99,7 +106,7 @@ def delete_comment(title_id, comment_id):
 def like_comment(title_id, comment_id):
     identity = browser_identity()
     if not identity:
-        return jsonify(error='Browser identifier missing.'), 400
+        return jsonify(error='Sign in to like comments.'), 401
     with db() as conn:
         row = conn.execute('SELECT * FROM discussion_comments WHERE id = ? AND title_id = ?', (comment_id, title_id)).fetchone()
         if not row or row['deleted']:
