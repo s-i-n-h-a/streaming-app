@@ -51,13 +51,17 @@ The Bunny video is by the Blender Foundation, [CC BY 3.0](https://commons.wikime
 ## Test playback and compression
 
 - Open **Big Buck Bunny** to compare playback settings after preparing the demo media. Other featured films can link to their publisher pages. Their credited artwork is included locally.
-- The video uses H.264 and, when the source includes audio, AAC. In **Playback settings**, choose **Auto (adaptive)** or compare 720p, 480p and 360p. Auto selects a rendition based on observed throughput when HLS is supported. The player can fall back to a compressed MP4 when segmented playback is unavailable. Use browser network throttling during Big Buck Bunny to demonstrate switching across six-second segments.
+- The video uses H.264 and, when the source includes audio, AAC. In **Playback settings**, choose **Auto (adaptive)** or compare 1080p, 720p, 480p and 360p. Auto selects a rendition based on observed throughput when HLS is supported. The player can fall back to a compressed MP4 when segmented playback is unavailable. Use browser network throttling during Big Buck Bunny to demonstrate switching across six-second segments.
 - Catalogue artwork is stored as two compressed WebP variants, up to 240 and 960 pixels wide. Browsers exposing the Network Information API select the smaller image for data saver, 2G/3G, or estimated downlink below 1.5 Mbps; other browsers use the standard image. Artwork already displayed keeps its selected version when the connection changes; newly displayed artwork uses the current estimate. This is a browser estimate, not the throughput measurement used by adaptive video playback.
 - For a short real-world smoke test, use MDN's [CC0 Flower clip](https://github.com/mdn/interactive-examples/blob/main/live-examples/media/cc0-videos/flower.mp4). Its five-second duration fits in a single segment, so use Big Buck Bunny for the adaptive playback test.
 
 ### Subtitles
 
 Open **Subtitle and accessibility settings** in the video player to enable captions manually or opt in to **Noise-based subtitle suggestions**. Suggestions are off by default. After you grant microphone access, the browser checks the sound level during playback. Around two seconds of sustained noise prompts you to turn subtitles on or dismiss the suggestion. Microphone samples stay in the browser, and the player stops listening after the prompt, when you pause, or when you close the player.
+
+### Watch together
+
+Use **Playback settings** in the player and choose **Start watch together** to open a temporary room for the current title. The app copies the current page URL with a `watch` query parameter; share that link with another viewer who opened the same title. Play, pause and seek events are synchronized while both viewers stay in the room. Rooms are kept in server memory and expire automatically after inactivity.
 
 ### Browser playback checks
 

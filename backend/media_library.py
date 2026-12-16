@@ -17,13 +17,13 @@ EXTENSIONS = {
     'video': {'.mp4', '.mov', '.mkv', '.webm', '.m4v'},
     'audio': {'.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'},
 }
-PROFILES = {'video': ('720p', '480p', '360p'), 'audio': ('best', 'save-data')}
+PROFILES = {'video': ('1080p', '720p', '480p', '360p'), 'audio': ('best', 'save-data')}
 LEGACY_FILES = {
     'video': {'best': 'video-best.mp4', 'save-data': 'video-save.mp4'},
     'audio': {'best': 'audio-best.m4a', 'save-data': 'audio-save.m4a'},
 }
 LEGACY_PROFILES = {
-    'video': {'best': '720p', 'save-data': '360p'},
+    'video': {'best': '1080p', 'save-data': '360p'},
     'audio': {'best': 'best', 'save-data': 'save-data'},
 }
 FORMAT_VERSION = '1'

@@ -45,3 +45,18 @@ test('the account button matches the search field and opens account settings', a
   await account.click();
   await expect(page.getByRole('heading', { name: 'Account settings' })).toBeVisible();
 });
+
+test('keeps only one The Daily Dweebs when a local imported copy exists', async ({ page }) => {
+  await page.route('**/api/catalog?include=library', route => route.fulfill({ json: [{
+    id: 'local-video-3f2c361ec375ce51b1035c50',
+    kind: 'video',
+    title: 'The Daily Dweebs',
+    demo: false,
+    adaptive: null,
+    renditions: { '1080p': { file: '/sample-1080.mp4', bytes: 100, playlist: '' } },
+  }] }));
+  await page.route('**/sample-1080.mp4', route => route.abort());
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Movies', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'View The Daily Dweebs' })).toHaveCount(1);
+});

@@ -18,8 +18,9 @@ import { useNoiseCaptionPrompt } from './useNoiseCaptionPrompt';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMediaPlayback } from './mediaPlayback';
 import type { CatalogEntry, ResumePosition } from './mediaPlayback';
+import { useWatchTogether } from './useWatchTogether';
 
-type VideoQuality = 'auto' | '720p' | '480p' | '360p';
+type VideoQuality = 'auto' | '1080p' | '720p' | '480p' | '360p';
 type Section = 'Home' | 'Movies' | 'Series' | 'My Library' | 'Explore collections';
 type AccountTab = 'Overview' | 'Membership' | 'Devices' | 'Privacy';
 type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'fullscreen' | 'fullscreen-exit' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume';
@@ -140,6 +141,14 @@ const spokenTime = (ms: number) => {
 };
 
 export default function App() {
+  const initialParams = new URLSearchParams(window.location.search);
+  const watchRoomParam = initialParams.get('watch');
+  const initialWatchTitle = initialParams.get('watchTitle');
+  const initialWatchTitleEntry = initialWatchTitle
+    ? catalogueTitles.find(entry => entry.id === initialWatchTitle) ?? null
+    : null;
+  const [watchTitleParam, setWatchTitleParam] = useState<string | null>(initialWatchTitle);
+  const watchAutoOpenTried = useRef(Boolean(initialWatchTitleEntry));
   const [section, setSection] = useState<Section>(() => { const params = new URLSearchParams(window.location.search); return params.has('explore') ? 'Explore collections' : params.has('collection') ? 'My Library' : 'Home'; });
   const [navScrolled, setNavScrolled] = useState(() => window.scrollY > 24);
   useEffect(() => {
@@ -258,8 +267,8 @@ export default function App() {
     image.onerror = () => { URL.revokeObjectURL(url); setPictureError('Could not open this picture. Please try another.'); };
     image.src = url;
   }
-  const [selected, setSelected] = useState<Title>(catalogueTitles[0]);
-  const [playerOpen, setPlayerOpen] = useState(false);
+  const [selected, setSelected] = useState<Title>(initialWatchTitleEntry ?? catalogueTitles[0]);
+  const [playerOpen, setPlayerOpen] = useState(Boolean(initialWatchTitleEntry));
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(75);
@@ -288,8 +297,9 @@ export default function App() {
   const activeMedia = () => videoRef.current;
   const resumeRef = useRef<ResumePosition | null>(null);
   const bunny = catalog?.find(entry => !entry.demo && entry.kind === 'video' && entry.title.toLowerCase() === 'big buck bunny');
+  const dailyDweebs = catalog?.find(entry => !entry.demo && entry.kind === 'video' && entry.title.toLowerCase() === 'the daily dweebs');
   const content = useMemo<Title[]>(() => [
-    ...catalogueTitles,
+    ...catalogueTitles.filter(item => item.id !== 'vid-06' || !dailyDweebs),
     ...(catalog ?? []).filter(entry => entry.kind === 'video' && !entry.demo && entry.id !== bunny?.id).map<Title>(entry => ({
       id: entry.id, title: entry.title, category: 'Film',
       year: entry.year == null ? '' : String(entry.year),
@@ -298,7 +308,7 @@ export default function App() {
       synopsis: entry.description ?? 'A synopsis has not been added for this movie yet.',
       shade: 'from-zinc-300 to-zinc-900', progress: 0,
     })),
-  ], [catalog, bunny?.id]);
+  ], [catalog, bunny?.id, dailyDweebs]);
   const posterImages = useMemo(() => {
     const images = { ...catalogueArtwork };
     for (const entry of catalog ?? []) if (entry.kind === 'video' && (entry.coverImages || entry.coverImage)) images[entry.id] = entry.coverImages ?? entry.coverImage!;
@@ -401,7 +411,9 @@ export default function App() {
   }, [captionsVisible, captionSource, playerOpen]);
 
   const adaptive = videoQuality === 'auto' ? mediaEntry?.adaptive : null;
-  const profile = videoQuality === 'auto' ? '720p' : videoQuality;
+  const profile = videoQuality === 'auto'
+    ? (['1080p', '720p', '480p', '360p'] as const).find(candidate => mediaEntry?.renditions?.[candidate]) ?? '360p'
+    : videoQuality;
   const rendition = mediaEntry?.renditions?.[profile];
   const legacyQuality = profile === '360p' ? 'save-data' : 'best';
   const playlist = adaptive ?? rendition?.playlist ?? null;
@@ -411,6 +423,20 @@ export default function App() {
   const ready = playerOpen && catalog !== null;
   const { audioTracks, audioTrack, selectAudioTrack } = useMediaPlayback(videoRef, ready ? playlist : null,
     ready ? file : null, resumeRef, setQualityNotice, setPlaying, selected.id, Boolean(mediaEntry?.alternateAudio));
+  const watchTogether = useWatchTogether(videoRef, playerOpen, selected.id, setQualityNotice);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const roomId = params.get('watch');
+    const titleId = params.get('watchTitle');
+    if (!titleId) return;
+    const featured = catalogueTitles.find(entry => entry.id === titleId);
+    if (!featured) return;
+    watchAutoOpenTried.current = true;
+    setWatchTitleParam(titleId);
+    setSelected(featured);
+    setPlayerOpen(true);
+  }, []);
 
   useEffect(() => {
     const request = new AbortController();
@@ -423,6 +449,22 @@ export default function App() {
       .catch(() => { if (!request.signal.aborted) setCatalog(current => current ?? []); });
     return () => request.abort();
   }, []);
+
+  useEffect(() => {
+    if (!watchRoomParam || watchTitleParam) return;
+    const request = new AbortController();
+    fetch(`/api/watch-together/rooms/${watchRoomParam}`, { signal: request.signal })
+      .then(response => {
+        if (!response.ok) throw new Error('Could not load room');
+        return response.json();
+      })
+      .then(data => {
+        const titleId = data?.state?.titleId;
+        if (typeof titleId === 'string' && titleId) setWatchTitleParam(titleId);
+      })
+      .catch(() => {});
+    return () => request.abort();
+  }, [watchRoomParam, watchTitleParam]);
 
   const recordViewing = () => {
     const episode = selected.episodes ? selectedEpisode : null;
@@ -462,9 +504,31 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (watchAutoOpenTried.current || !watchTitleParam) return;
+    const featured = catalogueTitles.find(entry => entry.id === watchTitleParam);
+    if (featured) {
+      watchAutoOpenTried.current = true;
+      openPlayer(featured);
+      return;
+    }
+    if (catalog === null) return;
+    const item = content.find(entry => entry.id === watchTitleParam);
+    watchAutoOpenTried.current = true;
+    if (!item) {
+      setQualityNotice('This watch together title was not found on this server.');
+      return;
+    }
+    openPlayer(item);
+  }, [catalog, content, watchTitleParam]);
+
+  useEffect(() => {
     const dialog = playerDialog.current;
     if (playerOpen && dialog && !dialog.open) {
-      dialog.showModal();
+      try {
+        dialog.showModal();
+      } catch {
+        dialog.setAttribute('open', '');
+      }
       dialog.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.focus();
     }
   }, [playerOpen]);
@@ -544,6 +608,7 @@ export default function App() {
   };
 
   const closePlayer = () => {
+    void watchTogether.leaveRoom();
     if (document.fullscreenElement === playerSurface.current && playerSurface.current) {
       void document.exitFullscreen().catch(() => {});
     }
@@ -1097,7 +1162,8 @@ export default function App() {
                     <span className="mb-2 block text-xs font-bold text-[#eeeeee]/85">Video quality</span>
                     <select value={videoQuality} onChange={(event) => changeVideoQuality(event.target.value as VideoQuality)} className="h-10 w-full rounded-md border border-[#eeeeee]/30 bg-[#003339] px-3 text-xs font-bold">
                       <option value="auto" disabled={!mediaEntry?.adaptive}>Auto (adaptive)</option>
-                      <option value="720p">720p (Best quality)</option>
+                      <option value="1080p" disabled={!mediaEntry?.renditions?.['1080p']}>1080p (Best quality)</option>
+                      <option value="720p" disabled={!mediaEntry?.renditions?.['720p']}>720p</option>
                       <option value="480p" disabled={!mediaEntry?.renditions?.['480p']}>480p</option>
                       <option value="360p">360p (Data saver)</option>
                     </select>
@@ -1107,6 +1173,21 @@ export default function App() {
                     <p className="text-xs font-bold">Compressed file size</p>
                     <span className="text-lg font-black text-[#eeeeee]">{selectedBytes == null ? 'Unavailable' : `${(selectedBytes / 1000000).toFixed(2)} MB`}</span>
                   </div>
+
+                  <section className="space-y-3 border border-[#eeeeee]/20 bg-[#003339] p-3">
+                    <p className="text-xs font-bold">Watch together</p>
+                    {watchTogether.connected && watchTogether.room ? (
+                      <>
+                        <p className="text-xs text-[#eeeeee]/85">{watchTogether.roomLabel} · {watchTogether.room.participants} connected</p>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" onClick={() => void navigator.clipboard.writeText(window.location.href).then(() => setQualityNotice('Invite link copied.')).catch(() => setQualityNotice('Could not copy invite link.'))} className="action-secondary min-h-10 px-3 py-2 text-xs font-bold">Copy invite link</button>
+                          <button type="button" onClick={() => void watchTogether.leaveRoom()} className="action-secondary min-h-10 px-3 py-2 text-xs font-bold">Leave room</button>
+                        </div>
+                      </>
+                    ) : (
+                      <button type="button" disabled={watchTogether.busy} onClick={() => void watchTogether.startRoom()} className="action-secondary min-h-10 px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">{watchTogether.busy ? 'Starting...' : 'Start watch together'}</button>
+                    )}
+                  </section>
                 </div>
               </div>
             )}

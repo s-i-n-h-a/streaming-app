@@ -18,6 +18,7 @@ from media_library import (
 # Adapted from tcm_project/backend/src/transcoder.js. Keep the 360p video and
 # low-rate audio profiles from streaming-app for the low-bandwidth demo.
 VIDEO_PROFILES = {
+    '1080p': (1920, 1080, '5000k', '192k'),
     '720p': (1280, 720, '2800k', '128k'),
     '480p': (854, 480, '1400k', '96k'),
     '360p': (640, 360, '500k', '64k'),
