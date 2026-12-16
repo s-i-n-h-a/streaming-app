@@ -18,6 +18,7 @@ Demo setup uses FFmpeg from `FFMPEG_PATH`, the system PATH, a local `.tools/ffmp
 For a single-server demo, build the frontend and start Flask:
 
 ```sh
+python3 start_server.py --setup-demo
 npm run build
 python3 start_server.py
 ```
