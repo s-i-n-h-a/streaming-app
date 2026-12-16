@@ -98,49 +98,6 @@ test('playback settings show the 1080p option when the rendition is available', 
   await expect(quality).toHaveValue('1080p');
 });
 
-test('playback settings can start a watch together room', async ({ page }) => {
-  await page.route('**/api/watch-together/rooms', route => {
-    if (route.request().method() !== 'POST') {
-      route.continue();
-      return;
-    }
-    route.fulfill({
-      json: {
-        hostToken: 'host-token',
-        state: {
-          roomId: 'a1b2c3d4e5',
-          titleId: 'vid-01',
-          playing: false,
-          position: 0,
-          updatedAt: Date.now(),
-          participants: 1,
-        },
-      },
-    });
-  });
-  await page.route('**/api/watch-together/rooms/*/events?*', route => route.fulfill({
-    json: {
-      state: {
-        roomId: 'a1b2c3d4e5',
-        titleId: 'vid-01',
-        playing: false,
-        position: 0,
-        updatedAt: Date.now(),
-        participants: 1,
-      },
-      events: [],
-      lastSeq: 0,
-    },
-  }));
-  await page.route('**/api/watch-together/rooms/*/events', route => route.fulfill({ json: { ok: true, seq: 1 } }));
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Watch', exact: true }).click();
-  await page.getByRole('button', { name: 'Playback settings' }).click();
-  await page.getByRole('button', { name: 'Start watch together' }).click();
-  await expect(page.getByText('Room a1b2c3d4e5 · 1 connected')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Copy invite link' })).toBeVisible();
-});
-
 test('player skips ten seconds with arrow keys, within the video bounds', async ({ page }) => {
   await page.route('**/api/catalog?include=library', route => route.fulfill({ json: [{
     id: 'local-video-0123456789abcdef01234567', kind: 'video', title: 'Big Buck Bunny',

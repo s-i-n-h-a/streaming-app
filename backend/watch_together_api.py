@@ -1,4 +1,5 @@
 """Ephemeral watch-together rooms for synchronized local playback."""
+import math
 import re
 import secrets
 import time
@@ -10,7 +11,8 @@ watch_together_api = Blueprint('watch_together', __name__)
 
 ROOM_ID = re.compile(r'[0-9a-f]{10}')
 SESSION_ID = re.compile(r'[a-zA-Z0-9_-]{8,64}')
-EVENT_TYPES = {'play', 'pause', 'seek', 'sync'}
+EVENT_TYPES = {'play', 'pause', 'seek'}
+PRESENCE_MS = 15_000
 ROOM_TTL_SECONDS = 2 * 60 * 60
 MAX_EVENTS = 800
 
@@ -23,10 +25,15 @@ def now_ms():
 
 
 def clamp_position(value):
-    try:
-        return max(0.0, float(value))
-    except (TypeError, ValueError):
+    if type(value) not in (int, float) or not 0 <= value <= 86400 or not math.isfinite(value):
         return None
+    return float(value)
+
+
+def participant(data, current):
+    name = data.get('displayName') if isinstance(data, dict) else None
+    return {'name': name.strip()[:40] or 'Guest' if isinstance(name, str) else 'Guest',
+            'seen': current, 'id': secrets.token_hex(8)}
 
 
 def cleanup(current):
@@ -36,15 +43,20 @@ def cleanup(current):
         _rooms.pop(room_id, None)
 
 
-def snapshot(room):
+def snapshot(room, viewer=None):
     state = room['state']
+    current = now_ms()
+    viewers = [{'id': member['id'], 'name': member['name'], 'you': key == viewer}
+               for key, member in room['participants'].items() if member['seen'] >= current - PRESENCE_MS]
     return {
         'roomId': room['id'],
         'titleId': room['titleId'],
         'playing': state['playing'],
         'position': state['position'],
         'updatedAt': state['updatedAt'],
-        'participants': len(room['participants']),
+        'serverTime': current,
+        'participants': len(viewers),
+        'viewers': viewers,
     }
 
 
@@ -78,13 +90,13 @@ def create_room():
             'hostToken': host_token,
             'titleId': title_id,
             'state': {'playing': playing, 'position': position, 'updatedAt': current},
-            'participants': {session_id: current},
+            'participants': {session_id: participant(data, current)},
             'events': [],
             'nextSeq': 1,
             'updatedAt': current,
         }
         room = _rooms[room_id]
-    return jsonify(hostToken=host_token, state=snapshot(room)), 201
+        return jsonify(hostToken=host_token, state=snapshot(room, session_id), lastSeq=0), 201
 
 
 @watch_together_api.get('/api/watch-together/rooms/<room_id>')
@@ -92,10 +104,10 @@ def room_details(room_id):
     if not ROOM_ID.fullmatch(room_id):
         return jsonify(error='Room not found.'), 404
     with _lock:
+        cleanup(now_ms())
         room = _rooms.get(room_id)
         if room is None:
             return jsonify(error='Room not found.'), 404
-        room['updatedAt'] = now_ms()
         return jsonify(state=snapshot(room), lastSeq=room['nextSeq'] - 1)
 
 
@@ -108,6 +120,7 @@ def join_room(room_id):
     if session_id is None:
         return jsonify(error='Invalid session id.'), 400
     with _lock:
+        cleanup(now_ms())
         room = _rooms.get(room_id)
         if room is None:
             return jsonify(error='Room not found.'), 404
@@ -115,16 +128,16 @@ def join_room(room_id):
         requested_title = data.get('titleId') if isinstance(data, dict) else None
         if isinstance(requested_title, str) and requested_title and requested_title != room['titleId']:
             return jsonify(error='This room is playing a different title.', titleId=room['titleId']), 409
-        room['participants'][session_id] = current
+        room['participants'][session_id] = participant(data, current)
         room['updatedAt'] = current
-        return jsonify(state=snapshot(room), lastSeq=room['nextSeq'] - 1)
+        return jsonify(state=snapshot(room, session_id), lastSeq=room['nextSeq'] - 1)
 
 
 @watch_together_api.get('/api/watch-together/rooms/<room_id>/events')
 def list_events(room_id):
     if not ROOM_ID.fullmatch(room_id):
         return jsonify(error='Room not found.'), 404
-    session_id = request.args.get('sessionId', '')
+    session_id = request.headers.get('X-Watch-Session') or request.args.get('sessionId', '')
     if not SESSION_ID.fullmatch(session_id):
         return jsonify(error='Invalid session id.'), 400
     try:
@@ -132,14 +145,18 @@ def list_events(room_id):
     except ValueError:
         return jsonify(error='Invalid sequence.'), 400
     with _lock:
+        cleanup(now_ms())
         room = _rooms.get(room_id)
         if room is None:
             return jsonify(error='Room not found.'), 404
         current = now_ms()
-        room['participants'][session_id] = current
+        member = room['participants'].get(session_id)
+        if member is None:
+            return jsonify(error='Join this room first.'), 403
+        member['seen'] = current
         room['updatedAt'] = current
         events = [event for event in room['events'] if event['seq'] > since]
-        return jsonify(state=snapshot(room), events=events, lastSeq=room['nextSeq'] - 1)
+        return jsonify(state=snapshot(room, session_id), events=events, lastSeq=room['nextSeq'] - 1)
 
 
 @watch_together_api.post('/api/watch-together/rooms/<room_id>/events')
@@ -152,21 +169,23 @@ def publish_event(room_id):
     session_id = require_session(data)
     event_type = data.get('type')
     position = clamp_position(data.get('position'))
-    if session_id is None or event_type not in EVENT_TYPES or position is None:
+    if session_id is None or not isinstance(event_type, str) or event_type not in EVENT_TYPES or position is None:
         return jsonify(error='Invalid event payload.'), 400
     with _lock:
+        cleanup(now_ms())
         room = _rooms.get(room_id)
         if room is None:
             return jsonify(error='Room not found.'), 404
         current = now_ms()
-        room['participants'][session_id] = current
+        member = room['participants'].get(session_id)
+        if member is None:
+            return jsonify(error='Join this room first.'), 403
+        member['seen'] = current
         state = room['state']
         if event_type == 'play':
             state['playing'] = True
         elif event_type == 'pause':
             state['playing'] = False
-        elif event_type == 'sync' and 'playing' in data:
-            state['playing'] = bool(data['playing'])
         state['position'] = position
         state['updatedAt'] = current
         event = {
@@ -182,7 +201,7 @@ def publish_event(room_id):
         if len(room['events']) > MAX_EVENTS:
             del room['events'][:-MAX_EVENTS]
         room['updatedAt'] = current
-    return jsonify(ok=True, seq=event['seq'])
+        return jsonify(ok=True, seq=event['seq'], state=snapshot(room, session_id), lastSeq=event['seq'])
 
 
 @watch_together_api.post('/api/watch-together/rooms/<room_id>/leave')
@@ -194,11 +213,12 @@ def leave_room(room_id):
     if session_id is None:
         return jsonify(error='Invalid session id.'), 400
     with _lock:
+        cleanup(now_ms())
         room = _rooms.get(room_id)
         if room is None:
             return jsonify(ok=True)
         room['participants'].pop(session_id, None)
         room['updatedAt'] = now_ms()
-        if not room['participants']:
+        if not any(member['seen'] >= now_ms() - PRESENCE_MS for member in room['participants'].values()):
             _rooms.pop(room_id, None)
     return jsonify(ok=True)

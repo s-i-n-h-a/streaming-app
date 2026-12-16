@@ -61,7 +61,7 @@ Open **Subtitle and accessibility settings** in the video player to enable capti
 
 ### Watch together
 
-Use **Playback settings** in the player and choose **Start watch together** to open a temporary room for the current title. The app copies the current page URL with a `watch` query parameter; share that link with another viewer who opened the same title. Play, pause and seek events are synchronized while both viewers stay in the room. Rooms are kept in server memory and expire automatically after inactivity.
+Open the two-person **Watch together** icon at the bottom right of the player. Start a room and copy its invite link. The room panel lists the viewers by their Floppy profile names. Play, pause, and seek apply to everyone in the room. Audio, captions, and video quality are individual settings. Use the same Floppy server and prepared media for all viewers. Rooms are kept in server memory and expire after inactivity.
 
 ### Browser playback checks
 

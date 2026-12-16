@@ -1,5 +1,6 @@
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from flask import Flask
@@ -44,6 +45,24 @@ class WatchTogetherApiTests(unittest.TestCase):
         self.assertEqual(len(data['events']), 1)
         self.assertEqual(data['events'][0]['type'], 'seek')
         self.assertEqual(data['events'][0]['position'], 25)
+
+    def test_roster_lists_profile_names_without_membership_credentials(self):
+        with patch('watch_together_api.now_ms', return_value=100_000) as clock:
+            host, guest, outsider = 'session_host123', 'session_guest123', 'session_outsider123'
+            response = self.client.post('/api/watch-together/rooms', json={
+                'sessionId': host, 'displayName': 'Sam', 'titleId': 'vid-01',
+            })
+            path = '/api/watch-together/rooms/' + response.get_json()['state']['roomId']
+            joined = self.client.post(path + '/join', json={'sessionId': guest, 'displayName': 'Jordan'})
+            viewers = joined.get_json()['state']['viewers']
+            self.assertEqual([(member['name'], member['you']) for member in viewers], [('Sam', False), ('Jordan', True)])
+            self.assertNotIn(host, joined.get_data(as_text=True))
+            self.assertNotIn(guest, joined.get_data(as_text=True))
+            denied = self.client.post(path + '/events', json={'sessionId': outsider, 'type': 'pause', 'position': 1})
+            self.assertEqual(denied.status_code, 403)
+            clock.return_value += 16_000
+            active = self.client.get(path + '/events', headers={'X-Watch-Session': host})
+            self.assertEqual([member['name'] for member in active.get_json()['state']['viewers']], ['Sam'])
 
     def test_join_rejects_mismatched_title(self):
         created = self.client.post('/api/watch-together/rooms', json={

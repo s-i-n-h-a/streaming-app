@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
 type RoomState = {
@@ -7,39 +7,24 @@ type RoomState = {
   playing: boolean;
   position: number;
   updatedAt: number;
+  serverTime: number;
   participants: number;
+  viewers: { id: string; name: string; you: boolean }[];
 };
 
 type RoomResponse = { state: RoomState; lastSeq: number };
-type EventPayload = {
-  seq: number;
-  origin: string;
-  type: 'play' | 'pause' | 'seek' | 'sync';
-  position: number;
-  playing: boolean;
-  updatedAt: number;
-};
-
-const POLL_MS = 1000;
-const SYNC_MS = 2500;
-
-function createSessionId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `session_${crypto.randomUUID().replace(/-/g, '')}`;
-  }
-  return `session_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-}
+type Command = 'play' | 'pause' | 'seek';
 
 function watchRoomFromUrl() {
-  const value = new URLSearchParams(window.location.search).get('watch');
+  const value = new URLSearchParams(location.search).get('watch');
   return value && /^[0-9a-f]{10}$/.test(value) ? value : null;
 }
 
-function setWatchRoomInUrl(roomId: string | null, titleId?: string) {
-  const url = new URL(window.location.href);
-  if (roomId) {
-    url.searchParams.set('watch', roomId);
-    if (titleId) url.searchParams.set('watchTitle', titleId);
+function setRoomInUrl(room: RoomState | null) {
+  const url = new URL(location.href);
+  if (room) {
+    url.searchParams.set('watch', room.roomId);
+    url.searchParams.set('watchTitle', room.titleId);
   } else {
     url.searchParams.delete('watch');
     url.searchParams.delete('watchTitle');
@@ -47,274 +32,180 @@ function setWatchRoomInUrl(roomId: string | null, titleId?: string) {
   window.history.replaceState(null, '', url);
 }
 
+class RoomError extends Error {
+  constructor(readonly status: number) { super('Watch room request failed'); }
+}
+
+async function request(path: string, options?: RequestInit): Promise<RoomResponse> {
+  const response = await fetch('/api/watch-together/rooms' + path, { ...options, cache: 'no-store' });
+  if (!response.ok) throw new RoomError(response.status);
+  return response.json();
+}
+
 export function useWatchTogether(
   mediaRef: RefObject<HTMLVideoElement | null>,
   enabled: boolean,
   titleId: string,
+  displayName: string,
   setNotice: (message: string) => void,
 ) {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [busy, setBusy] = useState(false);
-  const sessionId = useRef(createSessionId());
-  const hostToken = useRef<string | null>(null);
-  const pollTimer = useRef<number | null>(null);
-  const syncTimer = useRef<number | null>(null);
-  const lastSeq = useRef(0);
-  const applyingRemote = useRef(false);
-  const attemptedRoom = useRef<string | null>(null);
-  const latestState = useRef<RoomState | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [sessionId] = useState(() => {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  });
+  const active = useRef<string | null>(null);
+  const attempted = useRef<string | null>(null);
+  const sample = useRef<{ update: RoomResponse; midpoint: number } | null>(null);
+  const pending = useRef(false);
+  const blockedRef = useRef(false);
+  const roomId = room?.roomId;
 
-  const roomId = room?.roomId ?? null;
-
-  const stopTimers = useCallback(() => {
-    if (pollTimer.current != null) {
-      window.clearInterval(pollTimer.current);
-      pollTimer.current = null;
-    }
-    if (syncTimer.current != null) {
-      window.clearInterval(syncTimer.current);
-      syncTimer.current = null;
-    }
-  }, []);
-
-  const effectivePosition = useCallback((state: RoomState) => {
-    if (!state.playing) return state.position;
-    const elapsed = Math.max(0, (Date.now() - state.updatedAt) / 1000);
-    return state.position + elapsed;
-  }, []);
-
-  const applyRemoteState = useCallback(async (state: RoomState) => {
+  const sync = useCallback((force = false) => {
     const media = mediaRef.current;
-    latestState.current = state;
-    setRoom(state);
-    if (!media) return;
-    const targetPosition = effectivePosition(state);
-    const delta = Math.abs(media.currentTime - targetPosition);
-    if (delta > 1.5) media.currentTime = targetPosition;
-    applyingRemote.current = true;
-    try {
-      if (state.playing && media.paused) await media.play();
-      if (!state.playing && !media.paused) media.pause();
-    } catch {
-      setNotice('Watch together needs user interaction to continue playback.');
-    } finally {
-      window.setTimeout(() => { applyingRemote.current = false; }, 0);
-    }
-  }, [effectivePosition, mediaRef, setNotice]);
-
-  const sendEvent = useCallback(async (type: EventPayload['type'], payload?: { position?: number; playing?: boolean }) => {
-    if (!roomId) return;
-    const media = mediaRef.current;
-    const position = payload?.position ?? media?.currentTime ?? 0;
-    const body: Record<string, unknown> = {
-      sessionId: sessionId.current,
-      type,
-      position,
-    };
-    if (payload?.playing != null) body.playing = payload.playing;
-    if (hostToken.current) body.hostToken = hostToken.current;
-    try {
-      await fetch(`/api/watch-together/rooms/${roomId}/events`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      setNotice('Watch together update failed. Retrying...');
-    }
-  }, [mediaRef, roomId, setNotice]);
-
-  const startPolling = useCallback((activeRoomId: string) => {
-    if (pollTimer.current != null) return;
-    pollTimer.current = window.setInterval(() => {
-      void fetch(`/api/watch-together/rooms/${activeRoomId}/events?sessionId=${encodeURIComponent(sessionId.current)}&since=${lastSeq.current}`)
-        .then(response => response.ok ? response.json() : Promise.reject())
-        .then(async ({ events, lastSeq: seq, state }: { events: EventPayload[]; lastSeq: number; state: RoomState }) => {
-          lastSeq.current = Math.max(lastSeq.current, seq || 0);
-          for (const event of events ?? []) {
-            if (event.origin === sessionId.current) continue;
-            await applyRemoteState({
-              roomId: state.roomId,
-              titleId: state.titleId,
-              participants: state.participants,
-              playing: event.playing,
-              position: event.position,
-              updatedAt: event.updatedAt,
-            });
-          }
-          latestState.current = state;
-          setRoom(state);
-        })
-        .catch(() => {});
-    }, POLL_MS);
-  }, [applyRemoteState]);
-
-  const startSync = useCallback(() => {
-    if (syncTimer.current != null) return;
-    syncTimer.current = window.setInterval(() => {
-      const media = mediaRef.current;
-      if (!media || media.readyState < HTMLMediaElement.HAVE_METADATA) return;
-      void sendEvent('sync', { position: media.currentTime, playing: !media.paused });
-    }, SYNC_MS);
-  }, [mediaRef, sendEvent]);
-
-  const joinRoom = useCallback(async (joinId: string) => {
-    setBusy(true);
-    try {
-      const response = await fetch(`/api/watch-together/rooms/${joinId}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: sessionId.current, titleId }),
-      });
-      if (response.status === 409) {
-        const mismatch = await response.json();
-        setNotice('This room is playing another title.');
-        return mismatch;
-      }
-      if (!response.ok) throw new Error('join failed');
-      const data = await response.json() as RoomResponse;
-      lastSeq.current = data.lastSeq;
-      setWatchRoomInUrl(joinId, data.state.titleId);
-      await applyRemoteState(data.state);
-      startPolling(joinId);
-      startSync();
-      return data;
-    } catch {
-      setNotice('Could not join watch together room.');
-      return null;
-    } finally {
-      setBusy(false);
-    }
-  }, [applyRemoteState, setNotice, startPolling, startSync, titleId]);
-
-  const startRoom = useCallback(async () => {
-    const media = mediaRef.current;
-    setBusy(true);
-    try {
-      const response = await fetch('/api/watch-together/rooms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: sessionId.current,
-          titleId,
-          position: media?.currentTime ?? 0,
-          playing: media ? !media.paused : false,
-        }),
-      });
-      if (!response.ok) throw new Error('create failed');
-      const data = await response.json() as { hostToken: string; state: RoomState };
-      hostToken.current = data.hostToken;
-      lastSeq.current = 0;
-      setRoom(data.state);
-      setWatchRoomInUrl(data.state.roomId, data.state.titleId);
-      startPolling(data.state.roomId);
-      startSync();
-      try {
-        await navigator.clipboard.writeText(window.location.href);
-        setNotice('Watch together room started. Invite link copied.');
-      } catch {
-        setNotice('Watch together room started. Share this page URL.');
-      }
-    } catch {
-      setNotice('Could not start watch together room.');
-    } finally {
-      setBusy(false);
-    }
-  }, [mediaRef, setNotice, startPolling, startSync, titleId]);
-
-  const leaveRoom = useCallback(async () => {
-    const currentRoom = roomId;
-    stopTimers();
-    setRoom(null);
-    hostToken.current = null;
-    attemptedRoom.current = null;
-    if (watchRoomFromUrl()) setWatchRoomInUrl(null);
-    if (!currentRoom) return;
-    try {
-      await fetch(`/api/watch-together/rooms/${currentRoom}/leave`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: sessionId.current }),
-      });
-    } catch {
-      // Local cleanup already happened.
-    }
-  }, [roomId, stopTimers]);
-
-  useEffect(() => {
-    if (!enabled || !roomId) return;
-    const media = mediaRef.current;
-    if (!media) return;
-    const onPlay = () => {
-      if (applyingRemote.current) return;
-      const state = latestState.current;
-      if (state?.playing) {
-        const targetPosition = effectivePosition(state);
-        if (Math.abs(media.currentTime - targetPosition) > 1.5) {
-          applyingRemote.current = true;
-          media.currentTime = targetPosition;
-          window.setTimeout(() => { applyingRemote.current = false; }, 0);
+    const current = sample.current;
+    if (!media || !current || media.readyState < 1 || !Number.isFinite(media.duration)) return;
+    const { state } = current.update;
+    const elapsed = Math.max(0, state.serverTime - state.updatedAt + performance.now() - current.midpoint);
+    const target = Math.min(media.duration, state.position + (state.playing ? elapsed / 1000 : 0));
+    const drift = target - media.currentTime;
+    const shouldPlay = state.playing && target < media.duration - 0.05;
+    if (force || (Math.abs(drift) > (shouldPlay ? 0.65 : 0.12) && !media.seeking)) media.currentTime = target;
+    media.playbackRate = shouldPlay && Math.abs(drift) > 0.2 && Math.abs(drift) <= 0.65
+      ? (drift > 0 ? 1.05 : 0.95) : 1;
+    if (!shouldPlay) {
+      media.pause();
+      blockedRef.current = false;
+      setBlocked(false);
+    } else if (media.paused && (!blockedRef.current || force)) {
+      void media.play().then(() => {
+        blockedRef.current = false;
+        setBlocked(false);
+      }).catch((failure: DOMException) => {
+        if (failure.name === 'NotAllowedError' && active.current) {
+          blockedRef.current = true;
+          setBlocked(true);
         }
-        return;
-      }
-      void sendEvent('play');
-    };
-    const onPause = () => {
-      if (applyingRemote.current) return;
-      if (latestState.current?.playing === false) return;
-      void sendEvent('pause');
-    };
-    const onSeek = () => { if (!applyingRemote.current) void sendEvent('seek'); };
-    media.addEventListener('play', onPlay);
-    media.addEventListener('pause', onPause);
-    media.addEventListener('seeked', onSeek);
-    return () => {
-      media.removeEventListener('play', onPlay);
-      media.removeEventListener('pause', onPause);
-      media.removeEventListener('seeked', onSeek);
-    };
-  }, [effectivePosition, enabled, mediaRef, roomId, sendEvent]);
+      });
+    }
+  }, [mediaRef]);
+
+  const accept = useCallback((update: RoomResponse, sent: number) => {
+    const previous = sample.current?.update;
+    if (previous && (update.lastSeq < previous.lastSeq ||
+        (update.lastSeq === previous.lastSeq && update.state.serverTime < previous.state.serverTime))) return;
+    sample.current = { update, midpoint: (sent + performance.now()) / 2 };
+    setRoom(update.state);
+    sync();
+  }, [sync]);
+
+  const clear = useCallback(() => {
+    active.current = null;
+    sample.current = null;
+    blockedRef.current = false;
+    setRoom(null);
+    setBlocked(false);
+    setReconnecting(false);
+    if (mediaRef.current) mediaRef.current.playbackRate = 1;
+    setRoomInUrl(null);
+  }, [mediaRef]);
 
   useEffect(() => {
     if (!enabled || !roomId) return;
-    const media = mediaRef.current;
-    if (!media) return;
-    const alignOnMetadata = () => {
-      const state = latestState.current;
-      if (!state) return;
-      const targetPosition = effectivePosition(state);
-      if (Math.abs(media.currentTime - targetPosition) > 1.5) media.currentTime = targetPosition;
+    const abort = new AbortController();
+    let next: number;
+    let lastResponse = performance.now();
+    const poll = async () => {
+      const sent = performance.now();
+      try {
+        const update = await request(`/${roomId}/events?since=${sample.current?.update.lastSeq ?? 0}`, {
+          signal: abort.signal, headers: { 'X-Watch-Session': sessionId },
+        });
+        if (abort.signal.aborted || active.current !== roomId) return;
+        lastResponse = performance.now();
+        setReconnecting(false);
+        accept(update, sent);
+      } catch (failure) {
+        if (abort.signal.aborted || active.current !== roomId) return;
+        if (failure instanceof RoomError && [403, 404].includes(failure.status)) {
+          mediaRef.current?.pause();
+          clear();
+          setNotice('This watch room has ended or expired.');
+          return;
+        }
+        setReconnecting(true);
+        if (performance.now() - lastResponse > 2500) {
+          sample.current = null;
+          mediaRef.current?.pause();
+        }
+      }
+      next = window.setTimeout(poll, 500);
     };
-    media.addEventListener('loadedmetadata', alignOnMetadata);
-    return () => media.removeEventListener('loadedmetadata', alignOnMetadata);
-  }, [effectivePosition, enabled, mediaRef, roomId]);
+    void poll();
+    return () => { abort.abort(); window.clearTimeout(next); };
+  }, [accept, clear, enabled, mediaRef, roomId, sessionId, setNotice]);
 
-  useEffect(() => {
-    if (!enabled || roomId) return;
-    const queued = watchRoomFromUrl();
-    if (!queued || attemptedRoom.current === queued) return;
-    attemptedRoom.current = queued;
-    void joinRoom(queued);
-  }, [enabled, joinRoom, roomId]);
-
-  useEffect(() => {
-    if (room && room.titleId !== titleId) {
-      setNotice('You switched titles and left the watch together room.');
-      void leaveRoom();
+  const enter = useCallback(async (invite?: string) => {
+    if (pending.current || active.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      const media = mediaRef.current;
+      const sent = performance.now();
+      const update = await request(invite ? `/${invite}/join` : '', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, titleId, displayName,
+          position: media?.currentTime ?? 0, playing: Boolean(media && !media.paused) }),
+      });
+      active.current = update.state.roomId;
+      setRoomInUrl(update.state);
+      accept(update, sent);
+    } catch (failure) {
+      setNotice(failure instanceof RoomError && failure.status === 404
+        ? 'This watch room has ended or expired.'
+        : 'Could not connect to watch together. Check that the Floppy server is running.');
+    } finally {
+      pending.current = false;
+      setBusy(false);
     }
-  }, [leaveRoom, room, setNotice, titleId]);
+  }, [accept, displayName, mediaRef, sessionId, setNotice, titleId]);
 
-  useEffect(() => () => { stopTimers(); }, [stopTimers]);
+  useEffect(() => {
+    const invite = watchRoomFromUrl();
+    if (!enabled || !invite || attempted.current === invite || active.current) return;
+    attempted.current = invite;
+    void enter(invite);
+  }, [enabled, enter]);
 
-  const roomLabel = useMemo(() => roomId ? `Room ${roomId}` : '', [roomId]);
+  async function command(type: Command, position: number) {
+    const id = active.current;
+    if (!id || pending.current || reconnecting) return;
+    pending.current = true;
+    try {
+      const sent = performance.now();
+      const update = await request(`/${id}/events`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, type, position }),
+      });
+      if (active.current === id) accept(update, sent);
+    } catch {
+      setNotice('Playback update failed. Try again.');
+    } finally { pending.current = false; }
+  }
 
-  return {
-    busy,
-    room,
-    roomLabel,
-    connected: room != null,
-    startRoom,
-    joinRoom,
-    leaveRoom,
-  };
+  function leaveRoom() {
+    const id = active.current;
+    clear();
+    attempted.current = null;
+    if (!id) return;
+    void request(`/${id}/leave`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId }), keepalive: true,
+    }).catch(() => {});
+  }
+
+  return { room, busy, blocked, reconnecting, sync, command, leaveRoom, startRoom: () => enter() };
 }

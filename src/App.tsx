@@ -23,7 +23,7 @@ import { useWatchTogether } from './useWatchTogether';
 type VideoQuality = 'auto' | '1080p' | '720p' | '480p' | '360p';
 type Section = 'Home' | 'Movies' | 'Series' | 'My Library' | 'Explore collections';
 type AccountTab = 'Overview' | 'Membership' | 'Devices' | 'Privacy';
-type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'fullscreen' | 'fullscreen-exit' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume';
+type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'fullscreen' | 'fullscreen-exit' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume' | 'watch-together';
 
 type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitDisplayingFullscreen?: boolean };
 const PLAYER_IDLE_MS = 3000;
@@ -36,6 +36,7 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   check: <path d="m5 12 4 4L19 6" />,
   close: <path d="m5 5 14 14M19 5 5 19" />,
   devices: <><rect x="3" y="4" width="14" height="11" rx="1" /><path d="M8 20h4M10 15v5M19 9h2v11h-6v-3" /></>,
+  'watch-together': <><circle cx="9" cy="8" r="3" /><path d="M3 19v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 5.2a3 3 0 0 1 0 5.6M17 13a4 4 0 0 1 4 4v2" /></>,
   fullscreen: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />,
   'fullscreen-exit': <path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
@@ -141,9 +142,9 @@ const spokenTime = (ms: number) => {
 };
 
 export default function App() {
-  const initialParams = new URLSearchParams(window.location.search);
+  const [initialParams] = useState(() => new URLSearchParams(window.location.search));
   const watchRoomParam = initialParams.get('watch');
-  const initialWatchTitle = initialParams.get('watchTitle');
+  const initialWatchTitle = watchRoomParam ? initialParams.get('watchTitle') : null;
   const initialWatchTitleEntry = initialWatchTitle
     ? catalogueTitles.find(entry => entry.id === initialWatchTitle) ?? null
     : null;
@@ -275,6 +276,7 @@ export default function App() {
   const [mediaTime, setMediaTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState(0);
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
+  const [watchPanelOpen, setWatchPanelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
   const [videoQuality, setVideoQuality] = useState<VideoQuality>('auto');
@@ -423,13 +425,13 @@ export default function App() {
   const ready = playerOpen && catalog !== null;
   const { audioTracks, audioTrack, selectAudioTrack } = useMediaPlayback(videoRef, ready ? playlist : null,
     ready ? file : null, resumeRef, setQualityNotice, setPlaying, selected.id, Boolean(mediaEntry?.alternateAudio));
-  const watchTogether = useWatchTogether(videoRef, playerOpen, selected.id, setQualityNotice);
+  const watchTogether = useWatchTogether(videoRef, playerOpen, selected.id, profiles.find(profile => profile.id === 1)?.name ?? 'Guest', setQualityNotice);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const roomId = params.get('watch');
     const titleId = params.get('watchTitle');
-    if (!titleId) return;
+    if (!roomId || !titleId) return;
     const featured = catalogueTitles.find(entry => entry.id === titleId);
     if (!featured) return;
     watchAutoOpenTried.current = true;
@@ -481,6 +483,7 @@ export default function App() {
     closeEpisodePicker();
     setPlayerOpen(true);
     setPlaying(Boolean(playerOpen && sameSource && previous && !previous.paused));
+    setWatchPanelOpen(false);
     setSettingsOpen(false);
     setAccessibilityOpen(false);
     setMediaTime(0);
@@ -543,7 +546,7 @@ export default function App() {
     setEpisodePicker(null);
   };
 
-  const activePlayerPanel = settingsOpen ? 'playback-settings' : accessibilityOpen ? 'subtitle-settings' : null;
+  const activePlayerPanel = watchPanelOpen ? 'watch-together' : settingsOpen ? 'playback-settings' : accessibilityOpen ? 'subtitle-settings' : null;
 
   const revealPlayerChrome = useCallback(() => {
     window.clearTimeout(playerChromeTimeout.current);
@@ -602,6 +605,7 @@ export default function App() {
 
   const closePlayerPanel = () => {
     if (!activePlayerPanel) return;
+    setWatchPanelOpen(false);
     setSettingsOpen(false);
     setAccessibilityOpen(false);
     playerDialog.current?.querySelector<HTMLButtonElement>(`#${activePlayerPanel}-toggle`)?.focus();
@@ -617,6 +621,7 @@ export default function App() {
     setPlayerFullscreen(false);
     setPlayerOpen(false);
     setPlaying(false);
+    setWatchPanelOpen(false);
     setSettingsOpen(false);
     setAccessibilityOpen(false);
     activeMedia()?.pause();
@@ -643,6 +648,8 @@ export default function App() {
     updateMediaDuration(media);
     const previous = resumeRef.current;
     resumeRef.current = null;
+    if (watchTogether.room) { watchTogether.sync(true); return; }
+    if (new URLSearchParams(location.search).has('watch')) return;
     if (previous) media.currentTime = Math.min(previous.time, media.duration || previous.time);
     if (previous?.playing === false) {
       media.pause();
@@ -692,6 +699,11 @@ export default function App() {
   const togglePlayback = () => {
     const next = !playing;
     const media = activeMedia();
+    if (media && watchTogether.room) {
+      if (watchTogether.blocked) watchTogether.sync(true);
+      else void watchTogether.command(watchTogether.room.playing ? 'pause' : 'play', media.ended ? 0 : media.currentTime);
+      return;
+    }
     if (media) {
       if (next) void media.play().catch(() => setQualityNotice('Press play to start playback.'));
       else media.pause();
@@ -702,6 +714,7 @@ export default function App() {
     const next = Number(event.currentTarget.value);
     const media = activeMedia();
     if (media && Number.isFinite(media.duration)) {
+      if (watchTogether.room) { void watchTogether.command('seek', Math.min(next, media.duration)); return; }
       media.currentTime = Math.min(next, media.duration);
       setMediaTime(media.currentTime * 1000);
     }
@@ -710,7 +723,9 @@ export default function App() {
   const skipPlayback = (seconds: number) => {
     const media = activeMedia();
     if (!media || !Number.isFinite(media.duration)) return;
-    media.currentTime = Math.max(0, Math.min(media.duration, media.currentTime + seconds));
+    const position = Math.max(0, Math.min(media.duration, media.currentTime + seconds));
+    if (watchTogether.room) { void watchTogether.command('seek', position); return; }
+    media.currentTime = position;
     updateMediaTime(media);
   };
 
@@ -817,7 +832,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [playerOpen, playing, muted, captionLanguage, captionError, captionSource, hasCaptions, selected, selectedEpisode, episodePicker]);
+  }, [playerOpen, playing, muted, captionLanguage, captionError, captionSource, hasCaptions, selected, selectedEpisode, episodePicker, watchTogether.room, watchTogether.blocked, watchTogether.reconnecting]);
 
   const viewKey = detail?.id ?? (accountOpen ? (accountTab === 'Membership' ? 'membership' : 'account') : listView || section);
   const previousView = useRef(viewKey);
@@ -1115,6 +1130,7 @@ export default function App() {
                 {captionsVisible && activeCaption && <div aria-label="Captions" className={`player-captions pointer-events-none absolute bottom-32 left-1/2 z-20 w-[90%] -translate-x-1/2 whitespace-pre-line text-center font-semibold text-white sm:bottom-36 ${captionSize === 'Small' ? 'text-sm' : captionSize === 'Large' ? 'text-2xl' : 'text-lg'}`}><span className="rounded bg-black/85 px-2 py-1 [box-decoration-break:clone]">{activeCaption}</span></div>}
 
                 {!playing && <button onClick={togglePlayback} aria-label="Play" className="action-primary absolute inset-0 z-20 m-auto grid size-20 place-items-center rounded-full"><Icon name="play" size={30} /></button>}
+                {watchTogether.reconnecting && !qualityNotice && <p role="status" className="player-notice absolute left-1/2 top-20 z-20 -translate-x-1/2 p-3 text-sm">Reconnecting to watch together…</p>}
                 {qualityNotice && <div className="player-notice absolute left-1/2 top-20 z-20 flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 items-center justify-between gap-3 px-4 py-3 text-xs font-semibold leading-5 shadow-xl">
                   <p role="status">{qualityNotice}</p>
                   <button type="button" onClick={() => setQualityNotice('')} className="p-2 text-[#eeeeee]">Dismiss</button>
@@ -1145,14 +1161,36 @@ export default function App() {
                     <div className="ml-auto flex items-center justify-end gap-1 sm:gap-4">
                       {selected.episodes && <button onClick={() => setEpisodePicker(selected)} className="border border-[#eeeeee]/40 px-3 py-1.5 text-[10px] font-bold uppercase">Episodes</button>}
                       {selected.episodes && <button onClick={playNextEpisode} disabled={selectedEpisode >= selected.episodes} className="flex items-center gap-2 border border-[#eeeeee]/40 px-3 py-1.5 text-[10px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-30" aria-label="Play next episode"><Icon name="next" size={15} /> Next</button>}
-                      <button id="subtitle-settings-toggle" onClick={() => { setAccessibilityOpen(!accessibilityOpen); setSettingsOpen(false); }} className={`grid size-9 place-items-center ${accessibilityOpen || captionsVisible ? 'bg-[#003339] text-[#eeeeee]' : 'bg-[#003339]/10 hover:bg-[#003339]/20'}`} aria-label="Subtitle and accessibility settings" data-captions-selected={captionsVisible || undefined} aria-expanded={accessibilityOpen} aria-controls={accessibilityOpen ? 'subtitle-settings' : undefined}><Icon name="captions" size={22} /></button>
-                      <button id="playback-settings-toggle" onClick={() => { setSettingsOpen(!settingsOpen); setAccessibilityOpen(false); }} className={`grid size-9 place-items-center bg-[#003339]/10 hover:bg-[#003339]/20 ${settingsOpen ? 'bg-[#003339] text-[#eeeeee]' : ''}`} aria-label="Playback settings" aria-expanded={settingsOpen} aria-controls={settingsOpen ? 'playback-settings' : undefined}><Icon name="sliders" size={21} /></button>
+                      <button type="button" id="watch-together-toggle" aria-label="Watch together" title="Watch together" aria-expanded={watchPanelOpen} aria-controls={watchPanelOpen ? 'watch-together' : undefined} className="grid size-9 place-items-center" onClick={() => { setWatchPanelOpen(!watchPanelOpen); setSettingsOpen(false); setAccessibilityOpen(false); }}><Icon name="watch-together" size={22} /></button>
+                      <button id="subtitle-settings-toggle" onClick={() => { setAccessibilityOpen(!accessibilityOpen); setSettingsOpen(false); setWatchPanelOpen(false); }} className={`grid size-9 place-items-center ${accessibilityOpen || captionsVisible ? 'bg-[#003339] text-[#eeeeee]' : 'bg-[#003339]/10 hover:bg-[#003339]/20'}`} aria-label="Subtitle and accessibility settings" data-captions-selected={captionsVisible || undefined} aria-expanded={accessibilityOpen} aria-controls={accessibilityOpen ? 'subtitle-settings' : undefined}><Icon name="captions" size={22} /></button>
+                      <button id="playback-settings-toggle" onClick={() => { setSettingsOpen(!settingsOpen); setAccessibilityOpen(false); setWatchPanelOpen(false); }} className={`grid size-9 place-items-center bg-[#003339]/10 hover:bg-[#003339]/20 ${settingsOpen ? 'bg-[#003339] text-[#eeeeee]' : ''}`} aria-label="Playback settings" aria-expanded={settingsOpen} aria-controls={settingsOpen ? 'playback-settings' : undefined}><Icon name="sliders" size={21} /></button>
                       <button type="button" onClick={() => void togglePlayerFullscreen()} className="grid size-9 place-items-center" aria-label={playerFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}><Icon name={playerFullscreen ? 'fullscreen-exit' : 'fullscreen'} size={21} /></button>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
+
+            {watchPanelOpen && (
+              <div id="watch-together" role="dialog" aria-labelledby="watch-together-title" className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-6">
+                <div className="flex items-center justify-between gap-3 px-4 pt-3"><h2 id="watch-together-title" className="font-black">Watch together</h2><CloseButton label="Close watch together" onClick={closePlayerPanel} /></div>
+                <div className="grid gap-3 p-4 text-sm">
+                  {watchTogether.room ? <>
+                    <h3 className="font-bold">In this room</h3>
+                    <ul className="grid gap-2" aria-label="Viewers">
+                      {watchTogether.room.viewers.map(viewer => <li key={viewer.id} className="break-words">{viewer.name}{viewer.you ? ' (you)' : ''}</li>)}
+                    </ul>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => void (async () => {
+                        try { await navigator.clipboard.writeText(location.href); setQualityNotice('Invite link copied.'); }
+                        catch { setQualityNotice('Could not copy the invite link. Copy the address from your browser.'); }
+                      })()} className="action-secondary min-h-10 px-3 py-2 text-xs font-bold">Copy invite link</button>
+                      <button type="button" onClick={watchTogether.leaveRoom} className="action-secondary min-h-10 px-3 py-2 text-xs font-bold">Leave room</button>
+                    </div>
+                  </> : <button type="button" disabled={watchTogether.busy || !mediaDuration} onClick={() => void watchTogether.startRoom()} className="action-secondary min-h-10 px-3 py-2 text-xs font-bold disabled:opacity-50">Start watch together</button>}
+                </div>
+              </div>
+            )}
 
             {settingsOpen && (
               <div id="playback-settings" role="dialog" aria-labelledby="playback-settings-title" style={{ backdropFilter: 'none', WebkitBackdropFilter: 'none' }} className="player-panel fixed right-3 z-40 w-[calc(100vw-24px)] max-w-[360px] overflow-y-auto border shadow-2xl sm:right-6">
@@ -1174,20 +1212,6 @@ export default function App() {
                     <span className="text-lg font-black text-[#eeeeee]">{selectedBytes == null ? 'Unavailable' : `${(selectedBytes / 1000000).toFixed(2)} MB`}</span>
                   </div>
 
-                  <section className="space-y-3 border border-[#eeeeee]/20 bg-[#003339] p-3">
-                    <p className="text-xs font-bold">Watch together</p>
-                    {watchTogether.connected && watchTogether.room ? (
-                      <>
-                        <p className="text-xs text-[#eeeeee]/85">{watchTogether.roomLabel} · {watchTogether.room.participants} connected</p>
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => void navigator.clipboard.writeText(window.location.href).then(() => setQualityNotice('Invite link copied.')).catch(() => setQualityNotice('Could not copy invite link.'))} className="action-secondary min-h-10 px-3 py-2 text-xs font-bold">Copy invite link</button>
-                          <button type="button" onClick={() => void watchTogether.leaveRoom()} className="action-secondary min-h-10 px-3 py-2 text-xs font-bold">Leave room</button>
-                        </div>
-                      </>
-                    ) : (
-                      <button type="button" disabled={watchTogether.busy} onClick={() => void watchTogether.startRoom()} className="action-secondary min-h-10 px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">{watchTogether.busy ? 'Starting...' : 'Start watch together'}</button>
-                    )}
-                  </section>
                 </div>
               </div>
             )}
