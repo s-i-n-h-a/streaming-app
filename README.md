@@ -18,9 +18,8 @@ Demo setup uses FFmpeg from `FFMPEG_PATH`, the system PATH, a local `.tools/ffmp
 For a single-server demo, build the frontend and start Flask:
 
 ```sh
-python3 start_server.py --setup-demo
 npm run build
-python3 start_server.py
+python3 start_server.py  --setup-demo #(to set up the demo account, fetch the videos and compress them)
 ```
 
 Open **http://127.0.0.1:5001**. For frontend development, leave Flask running, use `npm run dev -- --host 127.0.0.1` in another terminal, and open **http://127.0.0.1:8443**. On macOS, `start-server.command` and `start-app.command` also start those two processes.
