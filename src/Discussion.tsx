@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 
 type Comment = {
   id: string; name: string; body: string; spoiler: boolean; createdAt: string;
-  parentId: string | null; deleted: boolean; mine: boolean; likeCount: number; liked: boolean;
+  parentId: string | null; deleted: boolean; mine: boolean; likeCount: number; liked: boolean; picture?: string | null;
 };
 
 
@@ -86,8 +86,10 @@ export default function Discussion({ titleId, profilePicture, accountName, displ
     finally { setBusy(false); }
   };
 
-  const renderComment = (comment: Comment, isReply = false) => <article key={comment.id} className={`flex gap-3 py-5 ${isReply ? 'ml-6 border-l border-[#eeeeee]/20 pl-4 sm:ml-12' : ''}`}>
-    <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[#003339] text-xs font-black text-[#eeeeee]">{comment.mine && profilePicture ? <img src={profilePicture} alt="" className="size-full object-cover" /> : comment.name.charAt(0).toUpperCase()}</span>
+  const renderComment = (comment: Comment, isReply = false) => {
+    const picture = comment.picture ?? (comment.mine ? profilePicture : undefined);
+    return <article key={comment.id} className={`flex gap-3 py-5 ${isReply ? 'ml-6 border-l border-[#eeeeee]/20 pl-4 sm:ml-12' : ''}`}>
+    <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[#003339] text-xs font-black text-[#eeeeee]">{picture ? <img src={picture} alt="" className="size-full object-cover" /> : comment.name.charAt(0).toUpperCase()}</span>
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><strong className="break-all text-sm">{comment.deleted ? 'Comment removed' : comment.name}</strong><time className="text-xs text-[#eeeeee]/75" dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></div>
       {comment.deleted ? <p className="mt-2 text-sm text-[#eeeeee]/75">This comment was removed.</p> : comment.spoiler ? <details className="mt-3"><summary className="cursor-pointer text-xs font-black underline">Contains spoilers · Show comment</summary><p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6">{comment.body}</p></details> : <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{comment.body}</p>}
@@ -99,6 +101,7 @@ export default function Discussion({ titleId, profilePicture, accountName, displ
       {!isReply && replyTo === comment.id && !comment.deleted && <form onSubmit={event => void submit(event, comment.id)} className="mt-5 grid gap-3"><textarea autoFocus aria-label="Reply" required maxLength={1500} value={replyBody} onChange={event => setReplyBody(event.target.value)} placeholder="Write a reply…" className="comment-field min-h-24 w-full resize-y rounded-2xl border border-[#eeeeee]/25 bg-[#003339] p-4 text-sm text-[#eeeeee]" /><div className="flex flex-wrap items-center justify-end gap-4"><label className="flex items-center gap-2 text-xs font-bold text-[#eeeeee]/75"><input type="checkbox" checked={replySpoiler} onChange={event => setReplySpoiler(event.target.checked)} className="spoiler-toggle size-4" /> Spoiler alert</label><button disabled={busy} className="action-secondary inline-flex items-center gap-1 px-5 py-2.5 text-xs font-bold disabled:opacity-50">Post reply</button></div></form>}
     </div>
   </article>;
+  };
 
   const roots = comments.filter(comment => comment.parentId === null);
   return <section className="mx-auto mt-10 max-w-4xl pt-4" aria-label="Discussion">

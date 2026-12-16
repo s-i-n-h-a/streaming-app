@@ -1,4 +1,4 @@
-import { accountRequest, type Account, type ViewerData } from './Accounts';
+import { SignIn, accountRequest, type Account, type ViewerData } from './Accounts';
 import Chevron from './Chevron';
 import CloseButton from './CloseButton';
 import ViewingActivity from './ViewingActivity';
@@ -177,14 +177,6 @@ export default function App() {
   const lastProgress = useRef({ key: '', time: 0 });
   const [accountTab, setAccountTab] = useState<AccountTab | null>('Overview');
   const [accountNotice, setAccountNotice] = useState('');
-  const [accountEmail, setAccountEmail] = useState(() => {
-    try { return localStorage.getItem('prototype-account-email') || 'alex@example.com'; } catch { return 'alex@example.com'; }
-  });
-  const [emailDraft, setEmailDraft] = useState('');
-  const [editingEmail, setEditingEmail] = useState(false);
-  const [editingProfile, setEditingProfile] = useState<number | null>(null);
-  const [profileNameDraft, setProfileNameDraft] = useState('');
-  const [removingProfile, setRemovingProfile] = useState<number | null>(null);
   const [plan, setPlan] = useState<Plan>(() => {
     try { const saved = localStorage.getItem('prototype-plan'); return saved === 'Basic' || saved === 'Standard' || saved === 'Family' ? saved : 'Family'; } catch { return 'Family'; }
   });
@@ -205,7 +197,6 @@ export default function App() {
   const [activity, setActivity] = useState<ActivityEntry[]>(() => {
     try { return parseActivity(localStorage.getItem('viewing-activity')); } catch { return []; }
   });
-  const [twoStep, setTwoStep] = useState(false);
   const [autoplay, setAutoplay] = useState(true);
   const [marketing, setMarketing] = useState(false);
   const [activeDevices, setActiveDevices] = useState([
@@ -214,58 +205,21 @@ export default function App() {
     { id: 3, name: 'Mia’s tablet', detail: 'Last active yesterday', current: false },
   ]);
   const [listView, setListView] = useState('');
-  const [profiles, setProfiles] = useState<{ id: number; name: string; child: boolean }[]>(() => {
-    try {
-      const saved = localStorage.getItem('prototype-family-profiles');
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.every(item => item && typeof item.id === 'number' && typeof item.name === 'string' && typeof item.child === 'boolean')) return parsed;
-      }
-    } catch { /* Use the example profiles if storage is unavailable. */ }
-    return [
-      { id: 1, name: 'Alex', child: false },
-      { id: 2, name: 'Mia', child: true },
-      { id: 3, name: 'Leo', child: true },
-    ];
-  });
-  const [activeProfileId, setActiveProfileId] = useState(() => {
-    try {
-      const saved = Number(localStorage.getItem('prototype-active-profile'));
-      return Number.isInteger(saved) && saved > 0 ? saved : 1;
-    } catch { return 1; }
-  });
-  const selectedProfile = profiles.find(profile => profile.id === activeProfileId) ?? profiles[0];
-  const [profilePictures, setProfilePictures] = useState<Record<number, string>>(() => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem('prototype-profile-pictures') || '{}');
-      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-        return Object.fromEntries(Object.entries(saved).filter(([id, value]) => /^\d+$/.test(id) && typeof value === 'string' && value.startsWith('data:image/jpeg;base64,')));
-      }
-    } catch { /* Start without pictures if stored data is invalid. */ }
-    return {};
-  });
+  const [accountFamily, setAccountFamily] = useState<NonNullable<ViewerData['family']>>([]);
+  const headerPicture = account?.picture;
   const [pictureError, setPictureError] = useState('');
-  const picturesRef = useRef(profilePictures);
-  const profilesRef = useRef(profiles);
-  profilesRef.current = profiles;
-  useEffect(() => {
-    if (!profiles.some(profile => profile.id === activeProfileId)) {
-      setActiveProfileId(profiles[0]?.id ?? 1);
-      return;
-    }
-    try { localStorage.setItem('prototype-active-profile', String(activeProfileId)); } catch { /* Storage may be unavailable. */ }
-  }, [activeProfileId, profiles]);
-
-  function saveProfilePictures(pictures: Record<number, string>) {
+  async function saveAccountPicture(picture: string | null) {
+    if (!account) return;
     try {
-      localStorage.setItem('prototype-profile-pictures', JSON.stringify(pictures));
-      picturesRef.current = pictures;
-      setProfilePictures(pictures);
+      const updated = await accountRequest<{ picture: string | null }>('/api/account/picture', 'PUT', { picture }, account);
+      setAccount(current => current?.id === account.id ? { ...current, picture: updated.picture } : current);
       setPictureError('');
-    } catch { setPictureError('Could not save this picture. Check that browser storage is available.'); }
+    } catch (failure) {
+      setPictureError(failure instanceof Error ? failure.message : 'Could not save your profile picture.');
+    }
   }
 
-  function chooseProfilePicture(profileId: number, file: File | undefined) {
+  function chooseProfilePicture(file: File | undefined) {
     if (!file) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
       setPictureError('Choose a JPG, PNG or WebP image smaller than 10 MB.');
@@ -276,7 +230,6 @@ export default function App() {
     const image = new Image();
     image.onload = () => {
       URL.revokeObjectURL(url);
-      if (!profilesRef.current.some(profile => profile.id === profileId)) return;
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 256;
       const context = canvas.getContext('2d');
@@ -285,7 +238,8 @@ export default function App() {
       context.fillRect(0, 0, 256, 256);
       const side = Math.min(image.naturalWidth, image.naturalHeight);
       context.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, 256, 256);
-      saveProfilePictures({ ...picturesRef.current, [profileId]: canvas.toDataURL('image/jpeg', 0.85) });
+      const picture = canvas.toDataURL('image/jpeg', 0.85);
+      void saveAccountPicture(picture);
     };
     image.onerror = () => { URL.revokeObjectURL(url); setPictureError('Could not open this picture. Please try another.'); };
     image.src = url;
@@ -340,12 +294,8 @@ export default function App() {
   }, [catalog]);
 
   useEffect(() => {
-    try { localStorage.setItem('prototype-family-profiles', JSON.stringify(profiles)); } catch { /* Storage may be unavailable. */ }
-  }, [profiles]);
-
-  useEffect(() => {
-    try { localStorage.setItem('prototype-account-email', accountEmail); localStorage.setItem('prototype-plan', plan); } catch { /* Storage may be unavailable. */ }
-  }, [accountEmail, plan]);
+    try { localStorage.setItem('prototype-plan', plan); } catch { /* Storage may be unavailable. */ }
+  }, [plan]);
 
   useEffect(() => {
     if (account) return;
@@ -380,10 +330,17 @@ export default function App() {
   const loadAccount = useCallback(async (next: Account | null) => {
     if (next) {
       const data = await accountRequest<ViewerData>('/api/viewer');
+      setAccountFamily(data.family ?? []);
       setLibrary(data.library);
       setWatchPositions(data.positions);
       setActivity(data.activity);
+      setAutoplay(data.preferences?.autoplay ?? true);
+      setMarketing(data.preferences?.marketing ?? false);
+      setAutoCaptions(data.preferences?.autoCaptions ?? false);
     } else {
+      setAutoplay(true);
+      setMarketing(false);
+      setAutoCaptions(false);
       try {
         const saved = JSON.parse(localStorage.getItem('saved-library') ?? '["vid-03"]');
         setLibrary(Array.isArray(saved) ? saved : []);
@@ -396,6 +353,7 @@ export default function App() {
       }
     }
     setRecommendationIds(null);
+    setPictureError('');
     setSyncError('');
     setAccount(next);
   }, []);
@@ -502,7 +460,7 @@ export default function App() {
   const ready = playerOpen && catalog !== null;
   const { audioTracks, audioTrack, selectAudioTrack } = useMediaPlayback(videoRef, ready ? playlist : null,
     ready ? file : null, resumeRef, setQualityNotice, setPlaying, selected.id, Boolean(mediaEntry?.alternateAudio));
-  const watchTogether = useWatchTogether(videoRef, playerOpen, selected.id, account?.name ?? selectedProfile?.name ?? 'Guest', setQualityNotice);
+  const watchTogether = useWatchTogether(videoRef, playerOpen, selected.id, account?.name ?? 'Not logged in', setQualityNotice);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -989,7 +947,7 @@ export default function App() {
             <input type="search" aria-label={section === 'Explore collections' ? 'Search collections' : 'Search titles'} value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} />
           </label>
           <button onClick={() => setMobileMenuOpen(true)} className="ml-auto grid size-10 place-items-center rounded-xl text-[#eeeeee] hover:text-[#cdf100] lg:hidden" aria-expanded={mobileMenuOpen} aria-controls={mobileMenuOpen ? 'mobile-navigation' : undefined} aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}><Icon name={mobileMenuOpen ? 'close' : 'menu'} size={22} /></button>
-          <button onClick={() => { setAccountOpen(true); setAccountTab('Overview'); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`${pillControl} w-10 shrink-0 place-items-center text-xs font-black hover:text-[#cdf100] ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'}`} aria-label="Account settings">{selectedProfile && profilePictures[selectedProfile.id] ? <img src={profilePictures[selectedProfile.id]} alt="" className="size-7 rounded-full object-cover" /> : selectedProfile?.name.charAt(0) ?? 'A'}</button>
+          <button onClick={() => { setAccountOpen(true); setAccountTab('Overview'); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`${pillControl} w-10 shrink-0 place-items-center text-xs font-black hover:text-[#cdf100] ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'}`} aria-label="Account settings">{headerPicture ? <img src={headerPicture} alt="" className="size-7 rounded-full object-cover" /> : account ? account.name.charAt(0) : '○'}</button>
         </div>
         {mobileMenuOpen && (
           <dialog ref={mobileDialog} id="mobile-navigation" aria-label="Site menu" onCancel={event => { event.preventDefault(); closeMobileMenu(); }} className="mobile-menu fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] text-[#eeeeee] sm:px-10 lg:hidden">
@@ -1005,7 +963,7 @@ export default function App() {
 
       {syncError && <p role="status" className="popup-surface fixed inset-x-4 bottom-4 z-40 mx-auto max-w-md rounded-xl border p-3 text-sm">{syncError} <button type="button" className="underline" onClick={() => setSyncError('')}>Dismiss</button></p>}
       <main ref={mainRef} id="main-content" tabIndex={-1} className={section === 'Home' && !query && !accountOpen && !detail && !listView ? '' : 'pt-[72px]'}>
-        {accountOpen ? (accountTab === 'Membership' ? <MembershipPage plan={plan} onSelect={setPlan} onBack={() => setAccountTab('Overview')} /> : (
+        {accountOpen ? (account?.username === 'alex' && accountTab === 'Membership' ? <MembershipPage plan={plan} onSelect={setPlan} onBack={() => setAccountTab('Overview')} /> : (
           <section className="account-page mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
             <div className="mb-8 sm:mb-10"><h1 className="text-4xl font-black tracking-[-0.05em]">Account settings</h1></div>
             {accountNotice && <div role="status" className="mb-6 flex items-center gap-3 rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-4 text-sm font-bold"><span className="grid size-7 place-items-center rounded-full bg-[#003339] text-[#eeeeee] shadow-2xl"><Icon name="check" size={15} /></span>{accountNotice}</div>}
@@ -1016,41 +974,37 @@ export default function App() {
               <div className="grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
                 <div className="h-fit rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6">
                   <h2 className="text-xl font-black">Your account</h2>
-                  <dl className="mt-6 divide-y divide-[#eeeeee]/10 text-sm">
-                    {!account && <div className="py-4"><dt className="text-[#eeeeee]/75">Email</dt><dd className="mt-1">{editingEmail ? <form onSubmit={(event) => { event.preventDefault(); const value = emailDraft.trim(); if (value) { setAccountEmail(value); setEditingEmail(false); } }} className="flex flex-wrap items-center gap-2"><input type="email" aria-label="Email" required autoFocus value={emailDraft} onChange={(event) => setEmailDraft(event.target.value)} className="min-w-0 max-w-full rounded-md border border-[#eeeeee]/50 px-2 py-1 text-sm" /><button className="text-xs font-bold underline">Save</button><button type="button" onClick={() => setEditingEmail(false)} className="text-xs font-bold underline">Cancel</button></form> : <div className="flex items-center justify-between gap-3"><span className="min-w-0 break-all font-bold">{accountEmail}</span><button onClick={() => { setEmailDraft(accountEmail); setEditingEmail(true); }} className="shrink-0 text-xs font-bold underline">Edit</button></div>}</dd></div>}
+                  <SignIn account={account} onChange={loadAccount} />
+                  {account ? <div className="mt-4 flex flex-wrap items-center gap-3">
+                    {account.picture && <img src={account.picture} alt="Your profile picture" className="size-12 rounded-full object-cover" />}
+                    <label className="action-secondary cursor-pointer px-4 py-2 text-sm">{account.picture ? 'Change profile picture' : 'Choose profile picture'}
+                      <input type="file" aria-label="Choose profile picture" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={event => {
+                        chooseProfilePicture(event.currentTarget.files?.[0]);
+                        event.currentTarget.value = '';
+                      }} />
+                    </label>
+                    {account.picture && <button type="button" className="shelf-action" onClick={() => void saveAccountPicture(null)}>Remove profile picture</button>}
+                    {pictureError && <p role="alert" className="w-full text-xs">{pictureError}</p>}
+                  </div> : null}
+                  {account?.username === 'alex' && <dl className="mt-6 divide-y divide-[#eeeeee]/10 text-sm">
+                    <div className="py-4"><dt className="text-[#eeeeee]/75">Email</dt><dd className="mt-1 font-bold">alex@example.com</dd></div>
                     <div className="py-4"><dt className="text-[#eeeeee]/75">Plan</dt><dd className="mt-1 flex items-center justify-between gap-3"><button onClick={() => setAccountTab('Membership')} className="text-left font-bold underline">{plan} · {planPrices[plan] ? `${planPrices[plan]} / month` : 'Price not set'}</button><button onClick={() => setAccountTab('Membership')} aria-label="Edit plan" className="shrink-0 text-xs font-bold underline">Edit</button></dd></div>
-                  </dl>
+                  </dl>}
                 </div>
-                <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339]">
-                  <div className="flex items-center justify-between border-b border-[#eeeeee]/25 p-5"><div><h2 className="text-xl font-black">Your family</h2><p className="mt-1 text-xs leading-5 text-[#eeeeee]/75">Manage your family profiles.</p></div>{profiles.length < 5 && <button onClick={() => setProfiles((current) => [...current, { id: Date.now(), name: `Profile ${current.length + 1}`, child: false }])} className="inline-flex items-center gap-1 border border-[#eeeeee]/25 bg-[#003339] px-4 py-2 text-xs font-bold text-[#eeeeee]">Add profile</button>}</div>
-                  <div className="divide-y divide-[#eeeeee]/10">
-                    {profiles.map((profile) => (
-                      <div key={profile.id} className="p-5">
-                        <div className="flex items-center gap-4">
-                          <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-full bg-[#003339] font-black">{profilePictures[profile.id] ? <img src={profilePictures[profile.id]} alt="" className="size-full object-cover" /> : profile.name.charAt(0)}</span>
-                          <div className="min-w-0 flex-1"><h3 className="font-black">{profile.name}</h3><p className="mt-0.5 text-xs text-[#eeeeee]/75">{profile.child ? 'Child profile' : 'Standard profile'}{activeProfileId === profile.id ? ' · Current profile' : ''}</p></div>
-                          {activeProfileId !== profile.id && <button type="button" onClick={() => setActiveProfileId(profile.id)} className="shrink-0 text-xs font-bold underline">Use profile</button>}
-                          <button type="button" onClick={() => { setEditingProfile(editingProfile === profile.id ? null : profile.id); setProfileNameDraft(profile.name); setRemovingProfile(null); setPictureError(''); }} aria-expanded={editingProfile === profile.id} aria-label={`Edit ${profile.name}'s profile`} className="shrink-0 text-xs font-bold underline">{editingProfile === profile.id ? 'Done' : 'Edit'}</button>
-                        </div>
-                        {editingProfile === profile.id && <div className="mt-4 border-t border-[#eeeeee]/20 pt-4">
-                          <form onSubmit={event => { event.preventDefault(); const name = profileNameDraft.trim(); if (name) { setProfiles(current => current.map(item => item.id === profile.id ? { ...item, name } : item)); setProfileNameDraft(name); } }} className="mb-4 flex flex-wrap items-end gap-3">
-                            <label className="grid flex-1 gap-1 text-xs font-bold">Profile name<input aria-label={`Profile name for ${profile.name}`} required maxLength={40} value={profileNameDraft} onChange={event => setProfileNameDraft(event.target.value)} className="min-w-0 rounded-lg border border-[#eeeeee]/25 bg-[#202020] px-3 py-2 text-sm font-normal" /></label>
-                            <button className="action-secondary px-4 py-2 text-xs font-bold">Save name</button>
-                          </form>
-                          <div className="mb-4 flex flex-wrap items-center gap-3"><label className="cursor-pointer rounded-full border border-[#eeeeee]/25 px-4 py-2 text-xs font-bold hover:bg-[#003339] focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-[#cdf100]">{profilePictures[profile.id] ? 'Change picture' : 'Choose picture'}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" aria-label={`Choose picture for ${profile.name}`} onChange={event => { chooseProfilePicture(profile.id, event.target.files?.[0]); event.target.value = ''; }} /></label>{profilePictures[profile.id] && <button type="button" className="text-xs font-bold underline" onClick={() => { const pictures = { ...profilePictures }; delete pictures[profile.id]; saveProfilePictures(pictures); }}>Remove picture</button>}</div>
-                          {pictureError && <p role="alert" className="mb-4 text-xs text-[#eeeeee]">{pictureError}</p>}
-                          <div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Child profile</p><p className="mt-1 text-xs leading-5 text-[#eeeeee]/75">Turn on for a child profile; turn off for a standard profile.</p></div><Switch label={`Child profile for ${profile.name}`} checked={profile.child} onChange={(child) => setProfiles(current => current.map(item => item.id === profile.id ? { ...item, child } : item))} /></div>
-                          {removingProfile === profile.id ? <div className="mt-4 flex flex-wrap items-center gap-3 text-xs"><span>Remove {profile.name}?</span><button type="button" onClick={() => { setProfiles(current => current.filter(item => item.id !== profile.id)); const pictures = { ...picturesRef.current }; delete pictures[profile.id]; saveProfilePictures(pictures); setRemovingProfile(null); setEditingProfile(null); }} className="font-bold underline">Remove</button><button type="button" onClick={() => setRemovingProfile(null)} className="font-bold underline">Cancel</button></div> : <button type="button" onClick={() => setRemovingProfile(profile.id)} className="mt-4 text-xs font-bold text-[#eeeeee]/75 underline">Remove profile</button>}
-                        </div>}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                {account && accountFamily.length > 0 && <section aria-label="Your family" className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-5">
+                  <h2 className="text-xl font-black">Your family</h2>
+                  <ul className="mt-4 divide-y divide-[#eeeeee]/10">
+                    {accountFamily.map(profile => <li key={profile.name} className="py-3">
+                      <p className="font-bold">{profile.name}</p>
+                      <p className="text-xs text-[#eeeeee]/75">{profile.child ? 'Child profile' : 'Standard profile'}</p>
+                    </li>)}
+                  </ul>
+                </section>}
               </div>
               </div>
             </details>
 
-            <details open={accountTab === 'Devices'} className="group border-b border-[#eeeeee]/25 py-1">
+            {!account && <details open={accountTab === 'Devices'} className="group border-b border-[#eeeeee]/25 py-1">
               <summary onClick={(event) => { event.preventDefault(); setAccountTab(accountTab === 'Devices' ? null : 'Devices'); setAccountNotice(''); }} className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-black [&::-webkit-details-marker]:hidden">Devices<Chevron direction={accountTab === 'Devices' ? 'up' : 'down'} /></summary>
               <div className="pb-6">
                 <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339]">
@@ -1060,15 +1014,14 @@ export default function App() {
                   </div>
                 </div>
               </div>
-            </details>
+            </details>}
 
             <details open={accountTab === 'Privacy'} className="group border-b border-[#eeeeee]/25 py-1">
               <summary onClick={(event) => { event.preventDefault(); setAccountTab(accountTab === 'Privacy' ? null : 'Privacy'); setAccountNotice(''); }} className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-black [&::-webkit-details-marker]:hidden">Privacy & preferences<Chevron direction={accountTab === 'Privacy' ? 'up' : 'down'} /></summary>
               <div className="pb-6">
               <div className="space-y-4">
                 <CollectionPrivacy />
-                <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><h2 className="text-xl font-black">Playback preferences</h2><div className="mt-5 space-y-5"><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Autoplay next episode</p><p className="mt-1 text-xs text-[#eeeeee]/75">Continue series without interruption.</p></div><Switch label="Autoplay next episode" checked={autoplay} onChange={setAutoplay} /></div><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Product updates</p><p className="mt-1 text-xs text-[#eeeeee]/75">Occasional email about new features.</p></div><Switch label="Product updates" checked={marketing} onChange={setMarketing} /></div></div></div>
-                <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><div className="flex items-start gap-4"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#003339] text-[#eeeeee] shadow-2xl"><Icon name="shield" /></span><div><h2 className="text-xl font-black">Security</h2><p className="mt-1 text-sm text-[#eeeeee]/75">Protect your account and sessions.</p></div></div><div className="mt-6 divide-y divide-[#eeeeee]/10 border-y border-[#eeeeee]/20"><div className="flex items-center justify-between py-4"><div><p className="text-sm font-bold">Password</p><p className="mt-1 text-xs text-[#eeeeee]/75">Last changed 3 months ago</p></div><button onClick={() => setAccountNotice('Password reset instructions were prepared.')} className="text-xs font-black underline">Change</button></div><div className="flex items-center justify-between py-4"><div><p className="text-sm font-bold">Two-step verification</p><p className="mt-1 text-xs text-[#eeeeee]/75">Require a code on new devices.</p></div><Switch label="Two-step verification" checked={twoStep} onChange={(enabled) => { setTwoStep(enabled); setAccountNotice(`Two-step verification ${enabled ? 'enabled' : 'disabled'}.`); }} /></div></div></div>
+                <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><h2 className="text-xl font-black">Playback preferences</h2><div className="mt-5 space-y-5"><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Autoplay next episode</p><p className="mt-1 text-xs text-[#eeeeee]/75">Continue series without interruption.</p></div><Switch label="Autoplay next episode" checked={autoplay} onChange={value => { setAutoplay(value); syncViewer('preferences', { name: 'autoplay', value }); }} /></div><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Product updates</p><p className="mt-1 text-xs text-[#eeeeee]/75">Occasional email about new features.</p></div><Switch label="Product updates" checked={marketing} onChange={value => { setMarketing(value); syncViewer('preferences', { name: 'marketing', value }); }} /></div></div></div>
                 <ViewingActivity account={account} activity={activity.filter(entry => entry.category !== 'Podcast' && !entry.id.startsWith('local-audio-'))} onClear={() => { setActivity([]); syncViewer('clear-history', {}); }} titleIds={content.map(item => item.id)} preferences={{ autoplay, marketing, autoCaptions }} />
               </div>
               </div>
@@ -1095,7 +1048,7 @@ export default function App() {
               </div>
             </div>
             {detail.id.startsWith('local-') && <CompressionStats key={`stats-${detail.id}`} id={detail.id} />}
-            <Discussion key={detail.id + (account?.id ?? selectedProfile?.id ?? 'guest')} accountName={account?.name} displayName={selectedProfile?.name} titleId={detail.id} profilePicture={profilePictures[selectedProfile?.id ?? 1]} />
+            <Discussion key={detail.id + (account?.id ?? 'guest')} accountName={account?.name} displayName={account ? undefined : 'Guest'} titleId={detail.id} />
           </section>
         ) : section === 'Explore collections' ? (
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
@@ -1339,7 +1292,7 @@ export default function App() {
                   <section>
                     <div className="flex items-start justify-between gap-4">
                       <div><h3 className="text-sm font-bold">Noise-based subtitle suggestions</h3><p className="mt-1 text-xs text-[#eeeeee]/75">Use your microphone during playback to suggest subtitles when the room gets loud.</p></div>
-                      <Switch label="Noise-based subtitle suggestions" checked={autoCaptions} onChange={setAutoCaptions} disabled={!hasCaptions && !autoCaptions} dark />
+                      <Switch label="Noise-based subtitle suggestions" checked={autoCaptions} onChange={value => { setAutoCaptions(value); syncViewer('preferences', { name: 'autoCaptions', value }); }} disabled={!hasCaptions && !autoCaptions} dark />
                     </div>
                     {noise.error && <p role="status" className="mt-3 text-xs">{noise.error}</p>}
                   </section>

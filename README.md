@@ -86,18 +86,30 @@ Floppy reads the runtime from the prepared stream. To add a release year, genre,
 
 Flask serves the catalogue, playlists, segments, subtitle tracks and byte-range file requests. It also stores collections and discussion in SQLite. A shareable prototype link requires hosting the built frontend, Flask and the prepared media together. Paid memberships are interface previews.
 
+## Username and password
+
+Floppy has local usernames with no public registration. Running `python3 start_server.py --setup-demo` adds Alex and his demo family profiles, Mia and Leo. Sign in with username `alex` and password `floppy1234`. Create users from the project directory using the same Python environment as the server. With the project virtual environment activated, run:
+
+```sh
+python3 -m flask --app backend/web_server.py users add alex --name Alex
+```
+
+The command prompts for a password without showing it. For installations using `.deps`, prefix the command with `PYTHONPATH=.deps:backend`.
+
+Use **Account settings** to sign in and choose a profile picture. Pictures, saved titles, history, resume positions, recommendations, collections, comments, and playback preferences follow the username. Browser-only guest data stays separate. Volume and settings for the current video remain personal to that player. On a shared computer, sign out when done.
+
 ## Shared collections
 
-Use Explore collections on Home to browse collections shared on this server. Create, edit, or remove collections in My Library. Existing guest collections remain tied to their browser until the owner uses a browser connection code. The connection transfers those collections and comments to the shared profile. Collection links work for visitors who can reach the same server and have permission to view the collection.
+Use Explore collections on Home to browse collections shared on this server. Create, edit, or remove collections in My Library. Guest collections stay tied to the browser. Account collections belong to the username that created them. Collection links work for visitors who can reach the same server and have permission to view the collection.
 
 ## Discussion
 
-Guests can post on the same Floppy server. Comments and likes belong to the browser or connected profile that created them. Previously connected browsers retain their shared profile.
+Guests can post on the same Floppy server. Comments and likes belong to the browser or connected profile that created them. Comments posted while signed in use the account’s display name and picture.
 
 To demo with two different guest names, open Floppy in a separate browser or private window. In each browser, go to **Account settings → Profile & family** and choose **Use profile** beside a different profile (for example, Alex in one browser and Mia in the other). The selected profile is stored per browser and appears in comments and Watch Together. Use **Edit** to rename a profile if desired. Do not connect the browsers if you want them to remain separate participants.
 
 ## Viewing activity and data
 
-Once connected, browsers on the same Floppy server share their saved titles, viewing history, episode resume positions, and recommendations. Privacy settings can export the current profile’s viewing data. Guest activity stays in the browser.
+Browsers signed in to the same username on the same Floppy server share saved titles, viewing history, episode resume positions, and recommendations. Privacy settings can export the current profile’s viewing data. Guest activity stays in the browser.
 
 Re-run `PYTHONPATH=.deps python3 backend/prepare_media.py` to rebuild your existing video library with the new encoder. Existing prepared files remain playable while the new bundle is generated.

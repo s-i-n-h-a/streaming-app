@@ -8,12 +8,12 @@
 
 ## Accounts and viewing
 
-- [x] Store viewing history, episode resume positions, and saved titles on the server for connected browsers.
-- [x] Rank recommendations on the server using the connected viewer’s stored history.
+- [x] Store viewing history, episode resume positions, and saved titles on the server for signed-in users.
+- [x] Rank recommendations on the server using the signed-in viewer’s stored history.
 
 ## Sharing and discussion
 
-- [x] Keep collection and comment ownership across browsers connected to the same profile.
+- [x] Keep collection and comment ownership across browsers signed in to the same username.
 - [x] Verify that two browsers can post and reply on the same local Floppy server.
 - [ ] Repeat the comment test on a shared HTTPS deployment. No deployment URL has been configured or verified.
 

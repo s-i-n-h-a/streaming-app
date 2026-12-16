@@ -28,7 +28,7 @@ test('two browsers see viewer names and share playback while keeping their own s
     expect(buttonLabels.indexOf('Watch together') + 1).toBe(buttonLabels.indexOf('Subtitle and accessibility settings'));
     const hostPanel = await openPanel(host);
     await hostPanel.getByRole('button', { name: 'Start watch together' }).click();
-    await expect(hostPanel.getByText('Sam (you)', { exact: true })).toBeVisible();
+    await expect(hostPanel.getByText('Not logged in (you)', { exact: true })).toBeVisible();
     await expect(hostPanel.getByRole('textbox')).toHaveCount(0);
     await contexts[0].grantPermissions(['clipboard-read', 'clipboard-write']);
     await hostPanel.getByRole('button', { name: 'Copy invite link' }).click();
@@ -36,9 +36,9 @@ test('two browsers see viewer names and share playback while keeping their own s
     expect(inviteLink).toBe(host.url());
     await guest.goto(inviteLink);
     const guestPanel = await openPanel(guest);
-    await expect(guestPanel.getByText('Sam', { exact: true })).toBeVisible();
-    await expect(guestPanel.getByText('Jordan (you)', { exact: true })).toBeVisible();
-    await expect(hostPanel.getByText('Jordan', { exact: true })).toBeVisible();
+    await expect(guestPanel.getByText('Not logged in', { exact: true })).toBeVisible();
+    await expect(guestPanel.getByText('Not logged in (you)', { exact: true })).toBeVisible();
+    await expect(hostPanel.getByText('Not logged in', { exact: true })).toBeVisible();
     await expect.poll(() => isPlaying(guest)).toBe(false);
 
     await hostPanel.getByRole('button', { name: 'Close watch together' }).click();
@@ -71,18 +71,18 @@ test('two browsers see viewer names and share playback while keeping their own s
     const leaving = await openPanel(guest);
     await leaving.getByRole('button', { name: 'Leave room' }).click();
     const roster = await openPanel(host);
-    await expect(roster.getByText('Jordan', { exact: true })).toHaveCount(0);
+    await expect(roster.getByText('Not logged in', { exact: true })).toHaveCount(0);
     await roster.getByRole('button', { name: 'Leave room' }).click();
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }
 });
 
-test('a guest can switch profiles and show a distinct name in Watch Together', async ({ page }) => {
+test('a guest is labeled as not logged in even with an old profile saved in Watch Together', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('prototype-active-profile', '2'));
   await page.goto('/');
   await page.getByRole('button', { name: 'Account settings' }).click();
-  await page.getByRole('button', { name: 'Use profile' }).first().click();
-  await expect(page.getByText('Child profile · Current profile', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your family' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Home', exact: true }).click();
   await page.getByRole('button', { name: 'Watch', exact: true }).click();
@@ -92,5 +92,5 @@ test('a guest can switch profiles and show a distinct name in Watch Together', a
   await controls.getByRole('button', { name: 'Watch together', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Watch together', exact: true });
   await panel.getByRole('button', { name: 'Start watch together' }).click();
-  await expect(panel.getByText('Mia (you)', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Not logged in (you)', { exact: true })).toBeVisible();
 });

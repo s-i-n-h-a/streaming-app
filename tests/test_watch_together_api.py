@@ -55,14 +55,14 @@ class WatchTogetherApiTests(unittest.TestCase):
             path = '/api/watch-together/rooms/' + response.get_json()['state']['roomId']
             joined = self.client.post(path + '/join', json={'sessionId': guest, 'displayName': 'Jordan'})
             viewers = joined.get_json()['state']['viewers']
-            self.assertEqual([(member['name'], member['you']) for member in viewers], [('Sam', False), ('Jordan', True)])
+            self.assertEqual([(member['name'], member['you']) for member in viewers], [('Not logged in', False), ('Not logged in', True)])
             self.assertNotIn(host, joined.get_data(as_text=True))
             self.assertNotIn(guest, joined.get_data(as_text=True))
             denied = self.client.post(path + '/events', json={'sessionId': outsider, 'type': 'pause', 'position': 1})
             self.assertEqual(denied.status_code, 403)
             clock.return_value += 16_000
             active = self.client.get(path + '/events', headers={'X-Watch-Session': host})
-            self.assertEqual([member['name'] for member in active.get_json()['state']['viewers']], ['Sam'])
+            self.assertEqual([member['name'] for member in active.get_json()['state']['viewers']], ['Not logged in'])
 
     def test_join_rejects_mismatched_title(self):
         created = self.client.post('/api/watch-together/rooms', json={

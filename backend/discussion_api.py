@@ -22,12 +22,20 @@ def browser_identity():
 def comment_data(conn, row, identity):
     deleted = bool(row['deleted'])
     profile = conn.execute('SELECT display_name FROM discussion_profiles WHERE owner_hash = ?', (row['owner_hash'],)).fetchone() if row['owner_hash'] else None
+    picture = None
+    owner = row['owner_hash'] or ''
+    if owner.startswith('account:') and not deleted:
+        from accounts import picture_url
+        account_id = owner.removeprefix('account:')
+        avatar = conn.execute('SELECT revision FROM account_pictures WHERE account = ?', (account_id,)).fetchone()
+        if avatar:
+            picture = picture_url(account_id, avatar['revision'])
     likes = conn.execute('SELECT COUNT(*) AS count, MAX(voter_hash = ?) AS liked FROM discussion_likes WHERE comment_id = ?', (identity, row['id'])).fetchone()
     return {'id': row['id'], 'name': profile['display_name'] if profile else row['display_name'], 'body': '' if deleted else row['body'],
             'spoiler': bool(row['spoiler']) and not deleted, 'createdAt': row['created_at'],
             'parentId': row['parent_id'], 'deleted': deleted,
             'mine': bool(identity and not deleted and row['owner_hash'] == identity),
-            'likeCount': likes['count'] if not deleted else 0,
+            'picture': picture, 'likeCount': likes['count'] if not deleted else 0,
             'liked': bool(likes['liked']) if not deleted else False}
 
 
@@ -39,7 +47,9 @@ def profile():
     with db() as conn:
         if request.method == 'PUT':
             data = request.get_json(silent=True)
-            name = data.get('name') if isinstance(data, dict) else None
+            from accounts import current_account
+            user = current_account()
+            name = user['name'] if user else data.get('name') if isinstance(data, dict) else None
             if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40:
                 return jsonify(error='Enter a profile name between 1 and 40 characters.'), 400
             conn.execute('INSERT INTO discussion_profiles (owner_hash, display_name) VALUES (?, ?) ON CONFLICT(owner_hash) DO UPDATE SET display_name = excluded.display_name', (identity, name.strip()))

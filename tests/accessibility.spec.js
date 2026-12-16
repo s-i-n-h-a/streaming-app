@@ -29,8 +29,7 @@ test('the catalogue has one page heading in Home, search, details, and collectio
 
   await page.getByRole('button', { name: 'Account settings' }).click();
   await expectPageTitle(page, 'Account settings');
-  await page.getByRole('button', { name: 'Edit plan' }).click();
-  await expectPageTitle(page, 'Membership');
+  await expect(page.getByRole('button', { name: 'Edit plan' })).toHaveCount(0);
 });
 
 test('keyboard users can skip navigation and close the mobile menu with focus restored', async ({ page }) => {

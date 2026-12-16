@@ -176,7 +176,33 @@ def setup_demo(assume_yes=False):
     return False
 
 
+def setup_demo_family():
+    """Create the local demo login and its family without replacing existing data."""
+    from werkzeug.security import generate_password_hash
+    from uuid import uuid4
+
+    from collections_api import db
+    from web_server import app
+
+    with app.app_context(), db() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        existing = conn.execute("SELECT account FROM login_users WHERE username = 'alex'").fetchone()
+        if existing:
+            account_id = existing['account']
+        else:
+            account_id = uuid4().hex
+            conn.execute('INSERT INTO accounts VALUES (?, ?, ?, ?)',
+                         (account_id, account_id + '@profile.invalid', 'Alex', ''))
+            conn.execute('INSERT INTO login_users VALUES (?, ?, ?)',
+                         ('alex', account_id, generate_password_hash('floppy1234')))
+        conn.executemany('INSERT OR IGNORE INTO account_family VALUES (?, ?, ?)',
+                         [(account_id, 'Mia', True), (account_id, 'Leo', True)])
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--yes', action='store_true', help='Prepare missing demo media without prompting')
-    sys.exit(0 if setup_demo(parser.parse_args().yes) else 1)
+    options = parser.parse_args()
+    if options.yes:
+        setup_demo_family()
+    sys.exit(0 if setup_demo(options.yes) else 1)

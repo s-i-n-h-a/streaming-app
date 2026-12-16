@@ -34,8 +34,11 @@ def db():
         conn.executescript('''
         CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS account_sessions (token TEXT PRIMARY KEY, account TEXT REFERENCES accounts(id) ON DELETE CASCADE, expires REAL NOT NULL);
-        CREATE TABLE IF NOT EXISTS profile_links (token TEXT PRIMARY KEY, account TEXT REFERENCES accounts(id) ON DELETE CASCADE, expires REAL NOT NULL);
-        CREATE TABLE IF NOT EXISTS profile_browser_keys (token TEXT PRIMARY KEY, account TEXT REFERENCES accounts(id) ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS login_users (username TEXT PRIMARY KEY, account TEXT UNIQUE NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, password TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS login_attempts (address TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS account_preferences (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, name TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY(account, name));
+        CREATE TABLE IF NOT EXISTS account_family (account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, name TEXT NOT NULL, child INTEGER NOT NULL, PRIMARY KEY(account, name));
+        CREATE TABLE IF NOT EXISTS account_pictures (account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, revision TEXT NOT NULL, jpeg BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS account_library (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, title TEXT NOT NULL, PRIMARY KEY(account, title));
         CREATE TABLE IF NOT EXISTS account_history (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, title TEXT NOT NULL, episode INTEGER NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, genre TEXT NOT NULL, played TEXT NOT NULL, PRIMARY KEY(account, title, episode));
         CREATE TABLE IF NOT EXISTS account_progress (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, title TEXT NOT NULL, episode INTEGER NOT NULL, position REAL NOT NULL, duration REAL NOT NULL, PRIMARY KEY(account, title, episode));

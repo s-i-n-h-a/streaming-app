@@ -6,6 +6,7 @@ import time
 from threading import Lock
 
 from flask import Blueprint, jsonify, request
+from accounts import current_account
 
 watch_together_api = Blueprint('watch_together', __name__)
 
@@ -30,10 +31,18 @@ def clamp_position(value):
     return float(value)
 
 
-def participant(data, current):
-    name = data.get('displayName') if isinstance(data, dict) else None
+def participant(current):
+    account = current_account()
+    name = account['name'] if account else 'Not logged in'
     return {'name': name.strip()[:40] or 'Guest' if isinstance(name, str) else 'Guest',
-            'seen': current, 'id': secrets.token_hex(8)}
+            'account': account['id'] if account else None, 'seen': current, 'id': secrets.token_hex(8)}
+
+
+def can_use(member):
+    if member is None:
+        return False
+    account = current_account()
+    return member['account'] == (account['id'] if account else None)
 
 
 def cleanup(current):
@@ -90,7 +99,7 @@ def create_room():
             'hostToken': host_token,
             'titleId': title_id,
             'state': {'playing': playing, 'position': position, 'updatedAt': current},
-            'participants': {session_id: participant(data, current)},
+            'participants': {session_id: participant(current)},
             'events': [],
             'nextSeq': 1,
             'updatedAt': current,
@@ -128,7 +137,10 @@ def join_room(room_id):
         requested_title = data.get('titleId') if isinstance(data, dict) else None
         if isinstance(requested_title, str) and requested_title and requested_title != room['titleId']:
             return jsonify(error='This room is playing a different title.', titleId=room['titleId']), 409
-        room['participants'][session_id] = participant(data, current)
+        previous = room['participants'].get(session_id)
+        if previous is not None and not can_use(previous):
+            return jsonify(error='Join with your own browser session.'), 403
+        room['participants'][session_id] = participant(current)
         room['updatedAt'] = current
         return jsonify(state=snapshot(room, session_id), lastSeq=room['nextSeq'] - 1)
 
@@ -151,7 +163,7 @@ def list_events(room_id):
             return jsonify(error='Room not found.'), 404
         current = now_ms()
         member = room['participants'].get(session_id)
-        if member is None:
+        if not can_use(member):
             return jsonify(error='Join this room first.'), 403
         member['seen'] = current
         room['updatedAt'] = current
@@ -178,7 +190,7 @@ def publish_event(room_id):
             return jsonify(error='Room not found.'), 404
         current = now_ms()
         member = room['participants'].get(session_id)
-        if member is None:
+        if not can_use(member):
             return jsonify(error='Join this room first.'), 403
         member['seen'] = current
         state = room['state']
@@ -217,6 +229,8 @@ def leave_room(room_id):
         room = _rooms.get(room_id)
         if room is None:
             return jsonify(ok=True)
+        if not can_use(room['participants'].get(session_id)):
+            return jsonify(error='Join this room first.'), 403
         room['participants'].pop(session_id, None)
         room['updatedAt'] = now_ms()
         if not any(member['seen'] >= now_ms() - PRESENCE_MS for member in room['participants'].values()):
