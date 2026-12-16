@@ -6,7 +6,7 @@ export const planPrices: Record<Plan, string | null> = { Basic: null, Standard: 
 const plans: { name: Plan; benefits: string[] }[] = [
   { name: 'Basic', benefits: ['1 simultaneous stream', 'Standard video quality'] },
   { name: 'Standard', benefits: ['2 simultaneous streams', 'HD video quality'] },
-  { name: 'Family', benefits: ['4 simultaneous streams', '4K video and spatial audio', 'Up to 5 family profiles'] },
+  { name: 'Family', benefits: ['4 simultaneous streams', 'Up to 1080p video and stereo audio', 'Up to 5 family profiles'] },
 ];
 
 export default function MembershipPage({ plan, onSelect, onBack }: { plan: Plan; onSelect: (plan: Plan) => void; onBack: () => void }) {

@@ -32,6 +32,13 @@ def db():
     conn.execute('PRAGMA foreign_keys = ON')
     with _schema_lock:
         conn.executescript('''
+        CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS account_sessions (token TEXT PRIMARY KEY, account TEXT REFERENCES accounts(id) ON DELETE CASCADE, expires REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS profile_links (token TEXT PRIMARY KEY, account TEXT REFERENCES accounts(id) ON DELETE CASCADE, expires REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS profile_browser_keys (token TEXT PRIMARY KEY, account TEXT REFERENCES accounts(id) ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS account_library (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, title TEXT NOT NULL, PRIMARY KEY(account, title));
+        CREATE TABLE IF NOT EXISTS account_history (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, title TEXT NOT NULL, episode INTEGER NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, genre TEXT NOT NULL, played TEXT NOT NULL, PRIMARY KEY(account, title, episode));
+        CREATE TABLE IF NOT EXISTS account_progress (account TEXT REFERENCES accounts(id) ON DELETE CASCADE, title TEXT NOT NULL, episode INTEGER NOT NULL, position REAL NOT NULL, duration REAL NOT NULL, PRIMARY KEY(account, title, episode));
         CREATE TABLE IF NOT EXISTS collections (
             id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -68,6 +75,10 @@ def db():
 
 
 def browser_identity():
+    from accounts import account_owner
+    owner = account_owner()
+    if owner:
+        return owner
     token = request.headers.get('X-Collection-Token', '')
     if not re.fullmatch(r'[0-9a-f]{64}', token):
         return None

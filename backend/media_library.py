@@ -27,6 +27,7 @@ LEGACY_PROFILES = {
     'audio': {'best': 'best', 'save-data': 'save-data'},
 }
 FORMAT_VERSION = '1'
+VIDEO_FORMAT_VERSION = '2'
 
 
 @dataclass(frozen=True)
@@ -37,12 +38,18 @@ class Source:
     path: Path
     demo: bool = False
 
-    def generation(self):
+    def generation(self, previous=False):
+        version = VIDEO_FORMAT_VERSION if self.kind == 'video' and not previous else FORMAT_VERSION
         if self.demo:
-            return f'{self.id}-{FORMAT_VERSION}'
+            return f'{self.id}-{version}'
         stat = self.path.stat()
-        revision = f'{FORMAT_VERSION}:{stat.st_size}:{stat.st_mtime_ns}'
+        revision = f'{version}:{stat.st_size}:{stat.st_mtime_ns}'
         return f'{self.id}-{hashlib.sha256(revision.encode()).hexdigest()[:12]}'
+
+
+def prepared_generation(source):
+    current = source.generation()
+    return current if (PROCESSED / current).is_dir() else source.generation(previous=True)
 
 
 DEMOS = {
@@ -156,7 +163,7 @@ def video_metadata(source, generation):
 
 
 def compression_stats(source):
-    directory = PROCESSED / source.generation()
+    directory = PROCESSED / prepared_generation(source)
     original_size = source.path.stat().st_size
     if not directory.is_dir() or not original_size:
         return None
@@ -201,7 +208,7 @@ def legacy_file(kind, quality):
     if not name:
         return None
     profile = LEGACY_PROFILES[kind][quality]
-    prepared = PROCESSED / DEMOS[kind].generation() / profile / progressive_name(kind)
+    prepared = PROCESSED / prepared_generation(DEMOS[kind]) / profile / progressive_name(kind)
     return prepared if prepared.is_file() else MEDIA / name
 
 
@@ -224,7 +231,7 @@ def variants(source, generation):
 
 def describe(source, include_metadata=False):
     try:
-        generation = source.generation()
+        generation = prepared_generation(source)
     except FileNotFoundError:
         return None
     renditions = variants(source, generation)

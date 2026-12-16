@@ -9,6 +9,10 @@ discussion_api = Blueprint('discussion', __name__)
 
 
 def browser_identity():
+    from accounts import account_owner
+    owner = account_owner()
+    if owner:
+        return owner
     token = request.headers.get('X-Discussion-Token', '')
     if not re.fullmatch(r'[0-9a-f]{64}', token):
         return None
@@ -87,7 +91,7 @@ def delete_comment(title_id, comment_id):
         if not row or row['deleted']:
             return jsonify(error='Comment not found.'), 404
         if row['owner_hash'] != identity:
-            return jsonify(error='You can only remove comments from this browser.'), 403
+            return jsonify(error='You can only remove your own comments.'), 403
         # Keep a placeholder so replies remain in their original conversation.
         conn.execute("UPDATE discussion_comments SET body = '', deleted = 1 WHERE id = ?", (comment_id,))
         conn.execute('DELETE FROM discussion_likes WHERE comment_id = ?', (comment_id,))

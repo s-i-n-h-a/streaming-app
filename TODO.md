@@ -2,21 +2,21 @@
 
 ## Playback and media
 
-- [ ] Correct the Family plan’s 4K and spatial audio claim. The current playback profiles top out at 720p stereo.
-- [ ] Tune video encoding for sources that are already compressed. Big Buck Bunny’s 720p HLS output was about 220 MB from a 93 MB source. Check quality as well as file size before changing the profiles.
-- [ ] Verify imported cover compression with a real cover file. Built-in artwork variants passed, but the audit checkout had no imported covers. Check that preparation generates both WebP sizes and that the browser loads them.
+- [x] Correct the Family plan’s playback claim. Prepared video supports up to 1080p with stereo audio.
+- [x] Tune encoding for already compressed sources. Big Buck Bunny’s full 720p HLS output fell from 227 MB to 126 MB. On an 18-second sample, measured structural similarity to the source changed from 0.987 to 0.981. Existing media stays playable until reprocessed.
+- [x] Verify imported cover compression. The browser test checks that Flask serves both prepared WebP sizes from a real cover and the browser picks the expected version.
 
 ## Accounts and viewing
 
-- [ ] Add account-based backend storage for viewing history, resume positions, and saved titles. They currently live in browser storage, so they cannot sync across devices. Track series progress per episode.
-- [ ] Back personalised recommendations with the viewer’s stored history. The current genre and recency ranking works in one browser.
-- [ ] Decide which account and membership features to implement. Sign-in, billing, and membership enforcement are prototype screens today.
+- [x] Store viewing history, episode resume positions, and saved titles on the server for connected browsers.
+- [x] Rank recommendations on the server using the connected viewer’s stored history.
 
 ## Sharing and discussion
 
-- [ ] Add account-based ownership for shared collections and comments. The current API is backed by SQLite and uses browser tokens for ownership.
-- [ ] Verify two people can post, reply, and see each other’s comments on the same hosted instance. The local API passed the audit, but the demo binds to localhost and a separately hosted deployment was unverified.
+- [x] Keep collection and comment ownership across browsers connected to the same profile.
+- [x] Verify that two browsers can post and reply on the same local Floppy server.
+- [ ] Repeat the comment test on a shared HTTPS deployment. No deployment URL has been configured or verified.
 
 ## Tests
 
-- [ ] Make launcher tests tolerate macOS temporary directory aliases. They passed with `TMPDIR=/private/tmp`, but raw path comparisons failed with the default `/var` alias.
+- [x] Normalize macOS temporary directory paths in launcher tests.

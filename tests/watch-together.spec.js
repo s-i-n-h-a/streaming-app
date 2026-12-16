@@ -77,3 +77,20 @@ test('two browsers see viewer names and share playback while keeping their own s
     await Promise.all(contexts.map(context => context.close()));
   }
 });
+
+test('a guest can switch profiles and show a distinct name in Watch Together', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Account settings' }).click();
+  await page.getByRole('button', { name: 'Use profile' }).first().click();
+  await expect(page.getByText('Child profile · Current profile', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Watch', exact: true }).click();
+  const video = page.locator('video');
+  await expect.poll(() => video.evaluate(element => !element.paused && element.readyState >= 2)).toBe(true);
+  const controls = page.locator('.player-controls');
+  await controls.getByRole('button', { name: 'Watch together', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Watch together', exact: true });
+  await panel.getByRole('button', { name: 'Start watch together' }).click();
+  await expect(panel.getByText('Mia (you)', { exact: true })).toBeVisible();
+});

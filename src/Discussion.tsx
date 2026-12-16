@@ -1,3 +1,4 @@
+import { getDiscussionToken } from './profileIdentity';
 import { useEffect, useState } from 'react';
 
 type Comment = {
@@ -5,23 +6,12 @@ type Comment = {
   parentId: string | null; deleted: boolean; mine: boolean; likeCount: number; liked: boolean;
 };
 
-// A random browser-held key identifies this browser's own comments without accounts.
-function getBrowserToken(): string | null {
-  try {
-    const key = 'discussion-browser-token';
-    const saved = localStorage.getItem(key);
-    if (saved && /^[0-9a-f]{64}$/.test(saved)) return saved;
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    const token = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem(key, token);
-    return token;
-  } catch { return null; }
-}
 
-export default function Discussion({ titleId, profilePicture }: { titleId: string; profilePicture?: string }) {
-  // The account screen uses Alex as its example profile for the prototype.
-  const profileName = 'Alex';
-  const [token] = useState(getBrowserToken);
+export default function Discussion({ titleId, profilePicture, accountName, displayName }: { titleId: string; profilePicture?: string; accountName?: string; displayName?: string }) {
+  // Guest discussion identity follows the profile selected in this browser.
+  const profileName = accountName ?? displayName ?? 'Alex';
+  const [browserToken] = useState(getDiscussionToken);
+  const token = accountName ? 'account' : browserToken;
   const [comments, setComments] = useState<Comment[]>([]);
   const [profileLoading, setProfileLoading] = useState(true);
   const [body, setBody] = useState('');

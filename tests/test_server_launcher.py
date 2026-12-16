@@ -32,7 +32,7 @@ class ServerLauncherTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.project = Path(self.temp.name) / 'project with spaces'
+        self.project = Path(self.temp.name).resolve() / 'project with spaces'
         self.project.mkdir()
         shutil.copy(Path(__file__).resolve().parents[1] / 'start-server.command', self.project)
         shutil.copy(Path(__file__).resolve().parents[1] / 'start_server.py', self.project)

@@ -1,6 +1,10 @@
 import { defineConfig } from '@playwright/test';
 import path from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
+const testData = mkdtempSync(path.join(tmpdir(), 'floppy-playwright-'));
+process.on('exit', () => rmSync(testData, { recursive: true, force: true }));
 const port = 5017;
 const python = process.env.PYTHON || 'python3';
 
@@ -19,6 +23,7 @@ export default defineConfig({
     url: `http://127.0.0.1:${port}/api/catalog`,
     timeout: 30_000,
     env: {
+      FLOPPY_DATABASE: path.join(testData, 'collections.sqlite3'),
       PYTHONPATH: [path.resolve('.deps'), path.resolve('backend'), process.env.PYTHONPATH]
         .filter(Boolean).join(path.delimiter),
     },

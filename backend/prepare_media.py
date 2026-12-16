@@ -74,7 +74,8 @@ def encode(ffmpeg, source, kind, profile, folder):
                  f'pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1')
         run(ffmpeg, '-i', source, '-map', '0:v:0', '-map', '0:a:0?',
             '-vf', scale, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast',
-            '-b:v', bitrate, '-sc_threshold', '0',
+            '-crf', '21', '-maxrate', bitrate, '-bufsize', f'{2 * int(bitrate[:-1])}k',
+            '-sc_threshold', '0',
             '-force_key_frames', f'expr:gte(t,n_forced*{SEGMENT_SECONDS})',
             '-c:a', 'aac', '-b:a', audio_bitrate, '-ac', '2', '-movflags', '+faststart', output)
     else:
