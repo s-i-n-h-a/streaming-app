@@ -28,9 +28,9 @@ test('Floppy only lists videos on the web and ignores old saved podcasts', async
   await expect(mobile.getByRole('button', { name: 'Podcasts' })).toHaveCount(0);
 });
 
-test('the account button matches the search field and opens account settings', async ({ page }) => {
+test('the sign-in button matches the search field and opens account access', async ({ page }) => {
   await page.goto('/');
-  const account = page.getByRole('button', { name: 'Account settings' });
+  const account = page.locator('header').getByRole('button', { name: 'Sign in', exact: true });
   const searchFrame = page.getByPlaceholder('Search titles').locator('..');
   await expect(searchFrame).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(account).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -43,7 +43,7 @@ test('the account button matches the search field and opens account settings', a
   await account.hover();
   await expect(account).toHaveCSS('border-color', 'rgb(205, 241, 0)');
   await account.click();
-  await expect(page.getByRole('heading', { name: 'Account settings' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
 });
 
 test('keeps only one The Daily Dweebs when a local imported copy exists', async ({ page }) => {

@@ -96,12 +96,11 @@ test('responsive catalogue and account layouts fit the viewport with unboxed Hyp
       await menu.getByRole('button', { name: 'Close navigation' }).click();
     }
 
-    await page.getByRole('button', { name: 'Account settings', exact: true }).click();
+    await page.locator('header').getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Your account', level: 1 })).toBeVisible();
+    await expect(page.getByText('Your family', { exact: true })).toHaveCount(0);
     const devices = page.getByRole('main').locator('summary').filter({ hasText: /^Devices/ });
-    await devices.click({ timeout: 5000 });
-    const deviceSettings = devices.locator('..');
-    await expect(deviceSettings.getByRole('heading', { name: 'Active devices' })).toBeVisible();
-    await expect(deviceSettings.getByText(/download/i)).toHaveCount(0);
+    await expect(devices).toHaveCount(0);
     await fitViewport();
   }
 });

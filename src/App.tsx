@@ -1,13 +1,9 @@
 import { SignIn, accountRequest, type Account, type ViewerData } from './Accounts';
 import Chevron from './Chevron';
 import CloseButton from './CloseButton';
-import ViewingActivity from './ViewingActivity';
 import { addActivity, parseActivity, recommendTitles } from './activity';
 import type { ActivityEntry } from './activity';
 import Switch from './Switch';
-import CollectionPrivacy from './CollectionPrivacy';
-import MembershipPage, { planPrices } from './MembershipPage';
-import type { Plan } from './MembershipPage';
 import AddToCollection from './AddToCollection';
 import Discussion from './Discussion';
 import { formatTitleMetadata, type TitleMetadata } from './titleMetadata';
@@ -23,7 +19,6 @@ import { useWatchTogether } from './useWatchTogether';
 
 type VideoQuality = 'auto' | '1080p' | '720p' | '480p' | '360p';
 type Section = 'Home' | 'Movies' | 'Series' | 'My Library' | 'Explore collections';
-type AccountTab = 'Overview' | 'Membership' | 'Devices' | 'Privacy';
 type IconName = 'bookmark' | 'captions' | 'card' | 'check' | 'close' | 'devices' | 'fullscreen' | 'fullscreen-exit' | 'menu' | 'next' | 'pause' | 'play' | 'search' | 'settings' | 'shield' | 'sliders' | 'volume' | 'watch-together';
 
 type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitDisplayingFullscreen?: boolean };
@@ -170,16 +165,12 @@ export default function App() {
   const [episodePicker, setEpisodePicker] = useState<Title | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
+  const [accountAccessMode, setAccountAccessMode] = useState<'sign-in' | 'sign-up'>('sign-in');
   const [recommendationIds, setRecommendationIds] = useState<string[] | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [syncError, setSyncError] = useState('');
   const viewingWrites = useRef(Promise.resolve());
   const lastProgress = useRef({ key: '', time: 0 });
-  const [accountTab, setAccountTab] = useState<AccountTab | null>('Overview');
-  const [accountNotice, setAccountNotice] = useState('');
-  const [plan, setPlan] = useState<Plan>(() => {
-    try { const saved = localStorage.getItem('prototype-plan'); return saved === 'Basic' || saved === 'Standard' || saved === 'Family' ? saved : 'Family'; } catch { return 'Family'; }
-  });
   const [library, setLibrary] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('saved-library');
@@ -197,53 +188,8 @@ export default function App() {
   const [activity, setActivity] = useState<ActivityEntry[]>(() => {
     try { return parseActivity(localStorage.getItem('viewing-activity')); } catch { return []; }
   });
-  const [autoplay, setAutoplay] = useState(true);
-  const [marketing, setMarketing] = useState(false);
-  const [activeDevices, setActiveDevices] = useState([
-    { id: 1, name: 'Chrome on Mac', detail: 'Current device · Lisbon, PT', current: true },
-    { id: 2, name: 'Living room TV', detail: 'Last active 2 hours ago', current: false },
-    { id: 3, name: 'Mia’s tablet', detail: 'Last active yesterday', current: false },
-  ]);
   const [listView, setListView] = useState('');
-  const [accountFamily, setAccountFamily] = useState<NonNullable<ViewerData['family']>>([]);
   const headerPicture = account?.picture;
-  const [pictureError, setPictureError] = useState('');
-  async function saveAccountPicture(picture: string | null) {
-    if (!account) return;
-    try {
-      const updated = await accountRequest<{ picture: string | null }>('/api/account/picture', 'PUT', { picture }, account);
-      setAccount(current => current?.id === account.id ? { ...current, picture: updated.picture } : current);
-      setPictureError('');
-    } catch (failure) {
-      setPictureError(failure instanceof Error ? failure.message : 'Could not save your profile picture.');
-    }
-  }
-
-  function chooseProfilePicture(file: File | undefined) {
-    if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
-      setPictureError('Choose a JPG, PNG or WebP image smaller than 10 MB.');
-      return;
-    }
-    setPictureError('');
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      URL.revokeObjectURL(url);
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 256;
-      const context = canvas.getContext('2d');
-      if (!context) { setPictureError('Could not process this picture. Please try another.'); return; }
-      context.fillStyle = '#fff';
-      context.fillRect(0, 0, 256, 256);
-      const side = Math.min(image.naturalWidth, image.naturalHeight);
-      context.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, 256, 256);
-      const picture = canvas.toDataURL('image/jpeg', 0.85);
-      void saveAccountPicture(picture);
-    };
-    image.onerror = () => { URL.revokeObjectURL(url); setPictureError('Could not open this picture. Please try another.'); };
-    image.src = url;
-  }
   const [selected, setSelected] = useState<Title>(initialWatchTitleEntry ?? catalogueTitles[0]);
   const [playerOpen, setPlayerOpen] = useState(Boolean(initialWatchTitleEntry));
   const [playing, setPlaying] = useState(false);
@@ -294,10 +240,6 @@ export default function App() {
   }, [catalog]);
 
   useEffect(() => {
-    try { localStorage.setItem('prototype-plan', plan); } catch { /* Storage may be unavailable. */ }
-  }, [plan]);
-
-  useEffect(() => {
     if (account) return;
     try { localStorage.setItem('viewing-activity', JSON.stringify(activity)); } catch { /* Storage may be unavailable. */ }
   }, [activity, account]);
@@ -330,16 +272,11 @@ export default function App() {
   const loadAccount = useCallback(async (next: Account | null) => {
     if (next) {
       const data = await accountRequest<ViewerData>('/api/viewer');
-      setAccountFamily(data.family ?? []);
       setLibrary(data.library);
       setWatchPositions(data.positions);
       setActivity(data.activity);
-      setAutoplay(data.preferences?.autoplay ?? true);
-      setMarketing(data.preferences?.marketing ?? false);
       setAutoCaptions(data.preferences?.autoCaptions ?? false);
     } else {
-      setAutoplay(true);
-      setMarketing(false);
       setAutoCaptions(false);
       try {
         const saved = JSON.parse(localStorage.getItem('saved-library') ?? '["vid-03"]');
@@ -353,7 +290,6 @@ export default function App() {
       }
     }
     setRecommendationIds(null);
-    setPictureError('');
     setSyncError('');
     setAccount(next);
   }, []);
@@ -884,7 +820,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKey);
   }, [playerOpen, playing, muted, captionLanguage, captionError, captionSource, hasCaptions, selected, selectedEpisode, episodePicker, watchTogether.room, watchTogether.blocked, watchTogether.reconnecting]);
 
-  const viewKey = detail?.id ?? (accountOpen ? (accountTab === 'Membership' ? 'membership' : 'account') : listView || section);
+  const viewKey = detail?.id ?? (accountOpen ? (account ? 'account' : 'sign-in') : listView || section);
   const previousView = useRef(viewKey);
   useEffect(() => {
     if (previousView.current === viewKey) return;
@@ -947,7 +883,7 @@ export default function App() {
             <input type="search" aria-label={section === 'Explore collections' ? 'Search collections' : 'Search titles'} value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} />
           </label>
           <button onClick={() => setMobileMenuOpen(true)} className="ml-auto grid size-10 place-items-center rounded-xl text-[#eeeeee] hover:text-[#cdf100] lg:hidden" aria-expanded={mobileMenuOpen} aria-controls={mobileMenuOpen ? 'mobile-navigation' : undefined} aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}><Icon name={mobileMenuOpen ? 'close' : 'menu'} size={22} /></button>
-          <button onClick={() => { setAccountOpen(true); setAccountTab('Overview'); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`${pillControl} w-10 shrink-0 place-items-center text-xs font-black hover:text-[#cdf100] ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'}`} aria-label="Account settings">{headerPicture ? <img src={headerPicture} alt="" className="size-7 rounded-full object-cover" /> : account ? account.name.charAt(0) : '○'}</button>
+          <button onClick={() => { setAccountAccessMode('sign-in'); setAccountOpen(true); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`${pillControl} ${account ? 'w-10' : 'px-4'} shrink-0 place-items-center text-xs font-black hover:text-[#cdf100] ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'}`} aria-label={account ? 'Account settings' : 'Sign in'}>{headerPicture ? <img src={headerPicture} alt="" className="size-7 rounded-full object-cover" /> : account ? account.name.charAt(0) : 'Sign in'}</button>
         </div>
         {mobileMenuOpen && (
           <dialog ref={mobileDialog} id="mobile-navigation" aria-label="Site menu" onCancel={event => { event.preventDefault(); closeMobileMenu(); }} className="mobile-menu fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] text-[#eeeeee] sm:px-10 lg:hidden">
@@ -963,71 +899,15 @@ export default function App() {
 
       {syncError && <p role="status" className="popup-surface fixed inset-x-4 bottom-4 z-40 mx-auto max-w-md rounded-xl border p-3 text-sm">{syncError} <button type="button" className="underline" onClick={() => setSyncError('')}>Dismiss</button></p>}
       <main ref={mainRef} id="main-content" tabIndex={-1} className={section === 'Home' && !query && !accountOpen && !detail && !listView ? '' : 'pt-[72px]'}>
-        {accountOpen ? (account?.username === 'alex' && accountTab === 'Membership' ? <MembershipPage plan={plan} onSelect={setPlan} onBack={() => setAccountTab('Overview')} /> : (
+        {accountOpen ? (
           <section className="account-page mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
-            <div className="mb-8 sm:mb-10"><h1 className="text-4xl font-black tracking-[-0.05em]">Account settings</h1></div>
-            {accountNotice && <div role="status" className="mb-6 flex items-center gap-3 rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-4 text-sm font-bold"><span className="grid size-7 place-items-center rounded-full bg-[#003339] text-[#eeeeee] shadow-2xl"><Icon name="check" size={15} /></span>{accountNotice}</div>}
-
-            <details open={accountTab === 'Overview'} className="group border-b border-[#eeeeee]/25 py-1">
-              <summary onClick={(event) => { event.preventDefault(); setAccountTab(accountTab === 'Overview' ? null : 'Overview'); setAccountNotice(''); }} className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-black [&::-webkit-details-marker]:hidden">Profile & family<Chevron direction={accountTab === 'Overview' ? 'up' : 'down'} /></summary>
-              <div className="pb-6">
-              <div className="grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
-                <div className="h-fit rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6">
-                  <h2 className="text-xl font-black">Your account</h2>
-                  <SignIn account={account} onChange={loadAccount} />
-                  {account ? <div className="mt-4 flex flex-wrap items-center gap-3">
-                    {account.picture && <img src={account.picture} alt="Your profile picture" className="size-12 rounded-full object-cover" />}
-                    <label className="action-secondary cursor-pointer px-4 py-2 text-sm">{account.picture ? 'Change profile picture' : 'Choose profile picture'}
-                      <input type="file" aria-label="Choose profile picture" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={event => {
-                        chooseProfilePicture(event.currentTarget.files?.[0]);
-                        event.currentTarget.value = '';
-                      }} />
-                    </label>
-                    {account.picture && <button type="button" className="shelf-action" onClick={() => void saveAccountPicture(null)}>Remove profile picture</button>}
-                    {pictureError && <p role="alert" className="w-full text-xs">{pictureError}</p>}
-                  </div> : null}
-                  {account?.username === 'alex' && <dl className="mt-6 divide-y divide-[#eeeeee]/10 text-sm">
-                    <div className="py-4"><dt className="text-[#eeeeee]/75">Email</dt><dd className="mt-1 font-bold">alex@example.com</dd></div>
-                    <div className="py-4"><dt className="text-[#eeeeee]/75">Plan</dt><dd className="mt-1 flex items-center justify-between gap-3"><button onClick={() => setAccountTab('Membership')} className="text-left font-bold underline">{plan} · {planPrices[plan] ? `${planPrices[plan]} / month` : 'Price not set'}</button><button onClick={() => setAccountTab('Membership')} aria-label="Edit plan" className="shrink-0 text-xs font-bold underline">Edit</button></dd></div>
-                  </dl>}
-                </div>
-                {account && accountFamily.length > 0 && <section aria-label="Your family" className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-5">
-                  <h2 className="text-xl font-black">Your family</h2>
-                  <ul className="mt-4 divide-y divide-[#eeeeee]/10">
-                    {accountFamily.map(profile => <li key={profile.name} className="py-3">
-                      <p className="font-bold">{profile.name}</p>
-                      <p className="text-xs text-[#eeeeee]/75">{profile.child ? 'Child profile' : 'Standard profile'}</p>
-                    </li>)}
-                  </ul>
-                </section>}
-              </div>
-              </div>
-            </details>
-
-            {!account && <details open={accountTab === 'Devices'} className="group border-b border-[#eeeeee]/25 py-1">
-              <summary onClick={(event) => { event.preventDefault(); setAccountTab(accountTab === 'Devices' ? null : 'Devices'); setAccountNotice(''); }} className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-black [&::-webkit-details-marker]:hidden">Devices<Chevron direction={accountTab === 'Devices' ? 'up' : 'down'} /></summary>
-              <div className="pb-6">
-                <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339]">
-                  <div className="border-b border-[#eeeeee]/25 p-6"><h2 className="text-xl font-black">Active devices</h2><p className="mt-1 text-xs text-[#eeeeee]/75">Review devices with access to your account.</p></div>
-                  <div className="divide-y divide-[#eeeeee]/10">
-                    {activeDevices.map((device) => <div key={device.id} className="flex items-center gap-4 p-5"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#003339]"><Icon name="devices" /></span><div className="min-w-0 flex-1"><p className="font-black">{device.name}</p><p className="mt-1 text-xs text-[#eeeeee]/75">{device.detail}</p></div>{device.current ? <span className="text-xs font-bold">This device</span> : <button onClick={() => { setActiveDevices((current) => current.filter((item) => item.id !== device.id)); setAccountNotice(`${device.name} was signed out.`); }} className="border border-[#eeeeee]/25 px-4 py-2 text-xs font-bold hover:bg-[#003339]">Sign out</button>}</div>)}
-                  </div>
-                </div>
-              </div>
-            </details>}
-
-            <details open={accountTab === 'Privacy'} className="group border-b border-[#eeeeee]/25 py-1">
-              <summary onClick={(event) => { event.preventDefault(); setAccountTab(accountTab === 'Privacy' ? null : 'Privacy'); setAccountNotice(''); }} className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-black [&::-webkit-details-marker]:hidden">Privacy & preferences<Chevron direction={accountTab === 'Privacy' ? 'up' : 'down'} /></summary>
-              <div className="pb-6">
-              <div className="space-y-4">
-                <CollectionPrivacy />
-                <div className="rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6"><h2 className="text-xl font-black">Playback preferences</h2><div className="mt-5 space-y-5"><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Autoplay next episode</p><p className="mt-1 text-xs text-[#eeeeee]/75">Continue series without interruption.</p></div><Switch label="Autoplay next episode" checked={autoplay} onChange={value => { setAutoplay(value); syncViewer('preferences', { name: 'autoplay', value }); }} /></div><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-bold">Product updates</p><p className="mt-1 text-xs text-[#eeeeee]/75">Occasional email about new features.</p></div><Switch label="Product updates" checked={marketing} onChange={value => { setMarketing(value); syncViewer('preferences', { name: 'marketing', value }); }} /></div></div></div>
-                <ViewingActivity account={account} activity={activity.filter(entry => entry.category !== 'Podcast' && !entry.id.startsWith('local-audio-'))} onClear={() => { setActivity([]); syncViewer('clear-history', {}); }} titleIds={content.map(item => item.id)} preferences={{ autoplay, marketing, autoCaptions }} />
-              </div>
-              </div>
-            </details>
+            {account && <h1 className="mb-6 text-4xl font-black">Account settings</h1>}
+            <div className="max-w-md rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6">
+              {account ? <h2 className="text-xl font-black">Your account</h2> : <h1 className="text-4xl font-black">Your account</h1>}
+              <SignIn key={accountAccessMode} account={account} onChange={loadAccount} initialMode={accountAccessMode} />
+            </div>
           </section>
-        )) : detail ? (
+        ) : detail ? (
           <section className="mx-auto max-w-[1320px] px-5 py-5 sm:px-8 lg:py-7">
             <button onClick={() => setDetail(null)} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> Back to {section}</button>
             <div className="movie-detail-hero relative isolate min-h-[520px] overflow-hidden rounded-[1.75rem] bg-[#202020] sm:min-h-[600px]">
@@ -1048,7 +928,7 @@ export default function App() {
               </div>
             </div>
             {detail.id.startsWith('local-') && <CompressionStats key={`stats-${detail.id}`} id={detail.id} />}
-            <Discussion key={detail.id + (account?.id ?? 'guest')} accountName={account?.name} displayName={account ? undefined : 'Guest'} titleId={detail.id} />
+            <Discussion key={detail.id + (account?.id ?? 'guest')} accountName={account?.name} displayName={account ? undefined : 'Guest'} titleId={detail.id} onSignUp={() => { setAccountAccessMode('sign-up'); setAccountOpen(true); setDetail(null); }} />
           </section>
         ) : section === 'Explore collections' ? (
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">

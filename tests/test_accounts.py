@@ -33,6 +33,26 @@ class AccountTests(unittest.TestCase):
         response = self.host.post('/api/account/login', json={'username': 'sam', 'password': 'short'})
         self.assertEqual(response.status_code, 200)
 
+    def test_public_registration_creates_and_signs_in_account(self):
+        response = self.host.post('/api/account/register', json={
+            'username': '  New_User ', 'name': ' Sam ', 'password': 'short',
+        })
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.get_json()['account']['name'], 'Sam')
+        self.assertEqual(response.get_json()['account']['username'], 'new_user')
+        self.assertEqual(self.host.get('/api/viewer').status_code, 200)
+        duplicate = self.guest.post('/api/account/register', json={
+            'username': 'new_user', 'name': 'Someone else', 'password': 'password',
+        })
+        self.assertEqual(duplicate.status_code, 409)
+
+    def test_public_registration_rejects_invalid_fields(self):
+        response = self.host.post('/api/account/register', json={
+            'username': 'ab', 'name': 'Sam', 'password': 'password',
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('username', response.get_json()['error'])
+
     def test_account_data_and_recommendations_are_shared_across_sessions(self):
         self.create('alex')
         with app.app_context():
@@ -66,13 +86,13 @@ class AccountTests(unittest.TestCase):
         token = 'e' * 64
         browser = {'X-Discussion-Token': token, 'X-Collection-Token': token}
         self.host.put('/api/discussion/profile', json={'name': 'Alex'}, headers=browser)
-        self.assertEqual(self.host.post('/api/titles/vid-01/comments', json={'body': 'Guest only'}, headers=browser).status_code, 201)
+        self.assertEqual(self.host.post('/api/titles/vid-01/comments', json={'body': 'Guest only'}, headers=browser).status_code, 401)
         collection = self.host.post('/api/collections', json={'name': 'Guest collection'}, headers=browser)
         self.assertEqual(collection.status_code, 201)
         signed = self.login(self.host, importBrowser=True, discussionToken=token, collectionToken=token, savedTitles=['vid-01'])
         self.assertEqual(signed.status_code, 200)
         self.assertEqual(self.host.get('/api/viewer').get_json()['library'], [])
-        self.assertFalse(self.host.get('/api/titles/vid-01/comments', headers=browser).get_json()[0]['mine'])
+        self.assertEqual(self.host.get('/api/titles/vid-01/comments', headers=browser).get_json(), [])
         self.assertFalse(self.host.get('/api/collections', headers=browser).get_json()[0]['isMine'])
         self.assertEqual(self.host.post('/api/profile/link', json={'discussionToken': token}).status_code, 405)
 

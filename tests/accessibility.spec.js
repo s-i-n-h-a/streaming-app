@@ -27,8 +27,8 @@ test('the catalogue has one page heading in Home, search, details, and collectio
   await expectPageTitle(page, 'Explore collections');
   await expect(page.getByRole('heading', { name: 'In this collection', level: 3 })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Account settings' }).click();
-  await expectPageTitle(page, 'Account settings');
+  await page.locator('header').getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expectPageTitle(page, 'Your account');
   await expect(page.getByRole('button', { name: 'Edit plan' })).toHaveCount(0);
 });
 

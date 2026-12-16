@@ -27,9 +27,10 @@ export async function accountRequest<T>(path: string, method = 'GET', body?: obj
   return result;
 }
 
-export function SignIn({ account, onChange }: { account: Account | null; onChange: (account: Account | null) => Promise<void> }) {
+export function SignIn({ account, onChange, initialMode = 'sign-in' }: { account: Account | null; onChange: (account: Account | null) => Promise<void>; initialMode?: 'sign-in' | 'sign-up' }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [mode, setMode] = useState<'sign-in' | 'sign-up'>(initialMode);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -37,8 +38,9 @@ export function SignIn({ account, onChange }: { account: Account | null; onChang
     setBusy(true);
     setError('');
     try {
-      const current = await accountRequest<{ account: Account }>('/api/account/login', 'POST', {
+      const current = await accountRequest<{ account: Account }>(mode === 'sign-up' ? '/api/account/register' : '/api/account/login', 'POST', {
         username: values.get('username'), password: values.get('password'),
+        ...(mode === 'sign-up' ? { name: values.get('name') } : {}),
       });
       await onChange(current.account);
     } catch (failure) {
@@ -59,14 +61,21 @@ export function SignIn({ account, onChange }: { account: Account | null; onChang
 
   return <section className="mt-4 grid gap-3 text-sm" aria-label="Floppy sign-in">
     {account ? <>
-      <p>Signed in as <strong>{account.name}</strong>{account.username && <span className="block text-xs text-[#eeeeee]/75">@{account.username}</span>}</p>
+      <p>Signed in as <strong>{account.name}</strong></p>
       <button type="button" className="action-secondary justify-self-start px-4 py-2" onClick={() => void signOut()} disabled={busy}>Sign out of Floppy</button>
-    </> : <form className="grid gap-3" onSubmit={event => void submit(event)}>
-      <p>Not logged in</p>
-      <label className="grid gap-1">Username<input name="username" autoComplete="username" required maxLength={32} className="rounded-lg border p-2" /></label>
-      <label className="grid gap-1">Password<input name="password" type="password" autoComplete="current-password" required maxLength={128} className="rounded-lg border p-2" /></label>
-      <button className="action-primary justify-self-start px-4 py-2" disabled={busy}>Sign in</button>
-    </form>}
+    </> : <>
+      <form className="grid gap-3" onSubmit={event => void submit(event)}>
+        {mode === 'sign-up' && <label className="grid gap-1">Display name<input name="name" autoComplete="name" required maxLength={40} className="rounded-lg border p-2" /></label>}
+        <label className="grid gap-1">Username<input name="username" autoComplete="username" required minLength={3} maxLength={32} pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{2,31}" title="Use 3–32 letters, digits, underscores or hyphens." className="rounded-lg border p-2" /></label>
+        <label className="grid gap-1">Password<input name="password" type="password" autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'} required maxLength={128} className="rounded-lg border p-2" /></label>
+        <button className="action-primary justify-self-start px-4 py-2" disabled={busy}>{busy ? 'Please wait…' : mode === 'sign-up' ? 'Create account' : 'Sign in'}</button>
+      </form>
+      <p>{mode === 'sign-up' ? 'Already have an account?' : 'New to Floppy?'}{' '}
+        <button type="button" className="font-bold underline" onClick={() => { setMode(mode === 'sign-up' ? 'sign-in' : 'sign-up'); setError(''); }}>
+          {mode === 'sign-up' ? 'Sign in' : 'Sign up'}
+        </button>
+      </p>
+    </>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }

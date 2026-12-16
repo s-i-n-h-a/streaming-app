@@ -71,7 +71,9 @@ test('the hero identifies the featured movie and its details show metadata and a
   await expect(detail).toHaveCSS('border-top-width', '0px');
   await expect(detail).toHaveCSS('box-shadow', 'none');
   await expect(detail).toHaveCSS('border-top-left-radius', '28px');
-  await expect(page.getByRole('button', { name: 'Post comment' })).toBeVisible();
+  await expect(page.getByText('To comment, please sign up.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign up', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Discussion' })).toBeVisible();
   await expect(page.getByText('2010 · Fantasy · 15 min')).toBeVisible();
   await expect(page.getByText(/Sintel nurses an injured baby dragon.*Her search takes her across harsh landscapes/)).toBeVisible();

@@ -88,7 +88,7 @@ Flask serves the catalogue, playlists, segments, subtitle tracks and byte-range 
 
 ## Username and password
 
-Floppy has local usernames with no public registration. Running `python3 start_server.py --setup-demo` adds Alex and his demo family profiles, Mia and Leo. Sign in with username `alex` and password `floppy1234`. Create users from the project directory using the same Python environment as the server. With the project virtual environment activated, run:
+Floppy supports local usernames. Viewers can create an account from **Sign up** in the account screen or the discussion section. Usernames are 3–32 letters, digits, underscores or hyphens; passwords can be 1–128 characters. Running `python3 start_server.py --setup-demo` adds Alex and his demo family profiles, Mia and Leo. Sign in with username `alex` and password `floppy1234`. Administrators can also create users from the project directory using the same Python environment as the server. With the project virtual environment activated, run:
 
 ```sh
 python3 -m flask --app backend/web_server.py users add alex --name Alex

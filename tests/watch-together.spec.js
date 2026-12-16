@@ -81,7 +81,8 @@ test('two browsers see viewer names and share playback while keeping their own s
 test('a guest is labeled as not logged in even with an old profile saved in Watch Together', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('prototype-active-profile', '2'));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Account settings' }).click();
+  await page.locator('header').getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your family' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Home', exact: true }).click();

@@ -119,6 +119,50 @@ def login():
     return profile_response({'account': public_profile(row)}, session)
 
 
+@accounts_api.post('/api/account/register')
+def register():
+    from collections_api import db
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error('Invalid sign-up request.')
+    username = data.get('username')
+    name = data.get('name')
+    password = data.get('password')
+    if isinstance(username, str):
+        username = username.strip().lower()
+    if not isinstance(username, str) or not USERNAME.fullmatch(username):
+        return error('Use a username of 3–32 letters, digits, underscores or hyphens.')
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40:
+        return error('Enter a display name of 1–40 characters.')
+    if not isinstance(password, str) or not 1 <= len(password) <= 128:
+        return error('Choose a password of 1–128 characters.')
+
+    address = request.remote_addr or 'local'
+    now = time.time()
+    with db() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        conn.execute('DELETE FROM login_attempts WHERE expires <= ?', (now,))
+        attempts = conn.execute('SELECT attempts FROM login_attempts WHERE address = ?', (address,)).fetchone()
+        if attempts and attempts['attempts'] >= 12:
+            return error('Too many sign-up attempts. Try again in a minute.', 429)
+        conn.execute('INSERT INTO login_attempts VALUES (?, 1, ?) ON CONFLICT(address) DO UPDATE SET attempts = attempts + 1',
+                     (address, now + 60))
+
+    try:
+        profile_id = provision_user(username, name, password)
+    except ValueError as failure:
+        status = 409 if str(failure) == 'This username already exists.' else 400
+        return error(str(failure), status)
+    with db() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        row = conn.execute('''SELECT a.id, a.name, u.username, picture.revision FROM accounts a
+            JOIN login_users u ON a.id = u.account LEFT JOIN account_pictures picture ON picture.account = a.id
+            WHERE a.id = ?''', (profile_id,)).fetchone()
+        session = remember_profile(conn, profile_id)
+    return profile_response({'account': public_profile(row)}, session), 201
+
+
 @accounts_api.post('/api/account/logout')
 def logout():
     from collections_api import db
@@ -133,7 +177,9 @@ def logout():
 def provision_user(username, name, password):
     """Create a fresh profile with its own username and password."""
     from collections_api import db
-    if not USERNAME.fullmatch(username) or not isinstance(password, str) or not 1 <= len(password) <= 128 or not 1 <= len(name.strip()) <= 40:
+    if (not isinstance(username, str) or not USERNAME.fullmatch(username)
+            or not isinstance(password, str) or not 1 <= len(password) <= 128
+            or not isinstance(name, str) or not 1 <= len(name.strip()) <= 40):
         raise ValueError('Use a username of 3–32 letters, digits, underscores or hyphens, a display name, and a password of 1–128 characters.')
     password_hash = generate_password_hash(password)
     with db() as conn:

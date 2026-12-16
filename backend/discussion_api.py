@@ -66,8 +66,9 @@ def comments(title_id):
         with db() as conn:
             rows = conn.execute('SELECT * FROM discussion_comments WHERE title_id = ? ORDER BY created_at DESC, rowid DESC', (title_id,)).fetchall()
             return jsonify([comment_data(conn, row, identity) for row in rows])
-    if not identity:
-        return jsonify(error='Browser identifier missing. Enable browser storage and try again.'), 400
+    from accounts import account_owner
+    if not account_owner():
+        return jsonify(error='Sign in to post a comment.'), 401
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error='Invalid request.'), 400
