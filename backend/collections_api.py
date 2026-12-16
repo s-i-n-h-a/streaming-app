@@ -1,5 +1,4 @@
 """Small shared collections store for the local prototype."""
-import hashlib
 import re
 import sqlite3
 import uuid
@@ -79,13 +78,7 @@ def db():
 
 def browser_identity():
     from accounts import account_owner
-    owner = account_owner()
-    if owner:
-        return owner
-    token = request.headers.get('X-Collection-Token', '')
-    if not re.fullmatch(r'[0-9a-f]{64}', token):
-        return None
-    return hashlib.sha256(token.encode('ascii')).hexdigest()
+    return account_owner()
 
 
 def can_edit(row, identity):
@@ -100,8 +93,10 @@ def serialize(conn, row, identity):
 
 @collections_api.get('/api/collections')
 def list_collections():
+    identity = browser_identity()
+    if not identity:
+        return jsonify(error='Sign in to use collections.'), 401
     with db() as conn:
-        identity = browser_identity()
         rows = conn.execute('''SELECT c.* FROM collections c
             LEFT JOIN collection_visibility v ON v.owner_hash = c.owner_hash
             WHERE c.owner_hash IS NULL OR c.owner_hash = ? OR COALESCE(v.is_public, 1) = 1
@@ -113,7 +108,7 @@ def list_collections():
 def collection_privacy():
     identity = browser_identity()
     if not identity:
-        return jsonify(error='Browser storage is required.'), 400
+        return jsonify(error='Sign in to use collections.'), 401
     with db() as conn:
         if request.method == 'PUT':
             data = request.get_json(silent=True)
@@ -128,7 +123,7 @@ def collection_privacy():
 def create_collection():
     identity = browser_identity()
     if not identity:
-        return jsonify(error='Browser storage is required to create collections.'), 400
+        return jsonify(error='Sign in to create collections.'), 401
     data = request.get_json(silent=True) or {}
     if not isinstance(data, dict):
         return jsonify(error='Invalid request.'), 400
@@ -147,6 +142,9 @@ def create_collection():
 
 @collections_api.route('/api/collections/<collection_id>/items/<title_id>', methods=['PUT', 'DELETE'])
 def update_item(collection_id, title_id):
+    identity = browser_identity()
+    if not identity:
+        return jsonify(error='Sign in to update collections.'), 401
     removing_local_title = request.method == 'DELETE' and re.fullmatch(r'local-(?:video|audio)-[0-9a-f]{24}', title_id)
     if not removing_local_title and not valid_title(title_id):
         return jsonify(error='Title not found.'), 404
@@ -154,7 +152,6 @@ def update_item(collection_id, title_id):
         row = conn.execute('SELECT * FROM collections WHERE id = ?', (collection_id,)).fetchone()
         if row is None:
             return jsonify(error='Collection not found.'), 404
-        identity = browser_identity()
         if not can_edit(row, identity):
             return jsonify(error='Only the collection creator can change it.'), 403
         if request.method == 'PUT':
@@ -166,11 +163,13 @@ def update_item(collection_id, title_id):
 
 @collections_api.route('/api/collections/<collection_id>', methods=['PATCH', 'DELETE'])
 def change_collection(collection_id):
+    identity = browser_identity()
+    if not identity:
+        return jsonify(error='Sign in to update collections.'), 401
     with db() as conn:
         row = conn.execute('SELECT * FROM collections WHERE id = ?', (collection_id,)).fetchone()
         if row is None:
             return jsonify(error='Collection not found.'), 404
-        identity = browser_identity()
         if not can_edit(row, identity):
             return jsonify(error='Only the collection creator can change it.'), 403
         if request.method == 'DELETE':

@@ -85,15 +85,16 @@ class AccountTests(unittest.TestCase):
         self.create('alex')
         token = 'e' * 64
         browser = {'X-Discussion-Token': token, 'X-Collection-Token': token}
-        self.host.put('/api/discussion/profile', json={'name': 'Alex'}, headers=browser)
+        self.assertEqual(self.host.put('/api/discussion/profile', json={'name': 'Alex'}, headers=browser).status_code, 401)
         self.assertEqual(self.host.post('/api/titles/vid-01/comments', json={'body': 'Guest only'}, headers=browser).status_code, 401)
         collection = self.host.post('/api/collections', json={'name': 'Guest collection'}, headers=browser)
-        self.assertEqual(collection.status_code, 201)
+        self.assertEqual(collection.status_code, 401)
+        self.assertEqual(self.host.get('/api/collections', headers=browser).status_code, 401)
         signed = self.login(self.host, importBrowser=True, discussionToken=token, collectionToken=token, savedTitles=['vid-01'])
         self.assertEqual(signed.status_code, 200)
         self.assertEqual(self.host.get('/api/viewer').get_json()['library'], [])
         self.assertEqual(self.host.get('/api/titles/vid-01/comments', headers=browser).get_json(), [])
-        self.assertFalse(self.host.get('/api/collections', headers=browser).get_json()[0]['isMine'])
+        self.assertEqual(self.host.get('/api/collections', headers=browser).get_json(), [])
         self.assertEqual(self.host.post('/api/profile/link', json={'discussionToken': token}).status_code, 405)
 
     def test_account_ownership_and_room_identity(self):
@@ -108,7 +109,7 @@ class AccountTests(unittest.TestCase):
         }).get_json()['state']
         self.assertEqual(room['viewers'][0]['name'], 'Alex')
         endpoint = f"/api/watch-together/rooms/{room['roomId']}/events?sessionId=session_alex123"
-        self.assertEqual(self.guest.get(endpoint).status_code, 403)
+        self.assertEqual(self.guest.get(endpoint).status_code, 401)
         self.assertEqual(self.login(self.guest).status_code, 200)
         self.assertTrue(self.guest.get('/api/titles/vid-01/comments').get_json()[0]['mine'])
         self.assertTrue(self.guest.get('/api/collections').get_json()[0]['isMine'])

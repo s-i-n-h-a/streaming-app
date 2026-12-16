@@ -14,6 +14,9 @@ class WatchTogetherApiTests(unittest.TestCase):
         app = Flask(__name__)
         app.register_blueprint(watch_together_api)
         self.client = app.test_client()
+        self.account = patch('watch_together_api.current_account', return_value={'id': 'test-account', 'name': 'Test Viewer'})
+        self.account.start()
+        self.addCleanup(self.account.stop)
 
     def test_create_join_and_sync_events(self):
         created = self.client.post('/api/watch-together/rooms', json={
@@ -55,14 +58,22 @@ class WatchTogetherApiTests(unittest.TestCase):
             path = '/api/watch-together/rooms/' + response.get_json()['state']['roomId']
             joined = self.client.post(path + '/join', json={'sessionId': guest, 'displayName': 'Jordan'})
             viewers = joined.get_json()['state']['viewers']
-            self.assertEqual([(member['name'], member['you']) for member in viewers], [('Not logged in', False), ('Not logged in', True)])
+            self.assertEqual([(member['name'], member['you']) for member in viewers], [('Test Viewer', False), ('Test Viewer', True)])
             self.assertNotIn(host, joined.get_data(as_text=True))
             self.assertNotIn(guest, joined.get_data(as_text=True))
             denied = self.client.post(path + '/events', json={'sessionId': outsider, 'type': 'pause', 'position': 1})
             self.assertEqual(denied.status_code, 403)
             clock.return_value += 16_000
             active = self.client.get(path + '/events', headers={'X-Watch-Session': host})
-            self.assertEqual([member['name'] for member in active.get_json()['state']['viewers']], ['Not logged in'])
+            self.assertEqual([member['name'] for member in active.get_json()['state']['viewers']], ['Test Viewer'])
+
+    def test_guest_cannot_use_watch_together(self):
+        with patch('watch_together_api.current_account', return_value=None):
+            created = self.client.post('/api/watch-together/rooms', json={
+                'sessionId': 'session_aaaaaaaaaaaaaaaa',
+                'titleId': 'vid-01',
+            })
+        self.assertEqual(created.status_code, 401)
 
     def test_join_rejects_mismatched_title(self):
         created = self.client.post('/api/watch-together/rooms', json={

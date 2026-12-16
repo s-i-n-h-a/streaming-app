@@ -25,6 +25,12 @@ def now_ms():
     return round(time.time() * 1000)
 
 
+def require_account():
+    if current_account() is None:
+        return jsonify(error='Sign in to use Watch Together.'), 401
+    return None
+
+
 def clamp_position(value):
     if type(value) not in (int, float) or not 0 <= value <= 86400 or not math.isfinite(value):
         return None
@@ -33,16 +39,16 @@ def clamp_position(value):
 
 def participant(current):
     account = current_account()
-    name = account['name'] if account else 'Not logged in'
-    return {'name': name.strip()[:40] or 'Guest' if isinstance(name, str) else 'Guest',
-            'account': account['id'] if account else None, 'seen': current, 'id': secrets.token_hex(8)}
+    name = account['name']
+    return {'name': name.strip()[:40] or 'Viewer',
+            'account': account['id'], 'seen': current, 'id': secrets.token_hex(8)}
 
 
 def can_use(member):
-    if member is None:
-        return False
     account = current_account()
-    return member['account'] == (account['id'] if account else None)
+    if member is None or account is None:
+        return False
+    return member['account'] == account['id']
 
 
 def cleanup(current):
@@ -78,6 +84,9 @@ def require_session(data):
 
 @watch_together_api.post('/api/watch-together/rooms')
 def create_room():
+    denied = require_account()
+    if denied:
+        return denied
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error='Invalid request.'), 400
@@ -110,6 +119,9 @@ def create_room():
 
 @watch_together_api.get('/api/watch-together/rooms/<room_id>')
 def room_details(room_id):
+    denied = require_account()
+    if denied:
+        return denied
     if not ROOM_ID.fullmatch(room_id):
         return jsonify(error='Room not found.'), 404
     with _lock:
@@ -122,6 +134,9 @@ def room_details(room_id):
 
 @watch_together_api.post('/api/watch-together/rooms/<room_id>/join')
 def join_room(room_id):
+    denied = require_account()
+    if denied:
+        return denied
     if not ROOM_ID.fullmatch(room_id):
         return jsonify(error='Room not found.'), 404
     data = request.get_json(silent=True)
@@ -147,6 +162,9 @@ def join_room(room_id):
 
 @watch_together_api.get('/api/watch-together/rooms/<room_id>/events')
 def list_events(room_id):
+    denied = require_account()
+    if denied:
+        return denied
     if not ROOM_ID.fullmatch(room_id):
         return jsonify(error='Room not found.'), 404
     session_id = request.headers.get('X-Watch-Session') or request.args.get('sessionId', '')
@@ -173,6 +191,9 @@ def list_events(room_id):
 
 @watch_together_api.post('/api/watch-together/rooms/<room_id>/events')
 def publish_event(room_id):
+    denied = require_account()
+    if denied:
+        return denied
     if not ROOM_ID.fullmatch(room_id):
         return jsonify(error='Room not found.'), 404
     data = request.get_json(silent=True)
@@ -218,6 +239,9 @@ def publish_event(room_id):
 
 @watch_together_api.post('/api/watch-together/rooms/<room_id>/leave')
 def leave_room(room_id):
+    denied = require_account()
+    if denied:
+        return denied
     if not ROOM_ID.fullmatch(room_id):
         return jsonify(error='Room not found.'), 404
     data = request.get_json(silent=True)

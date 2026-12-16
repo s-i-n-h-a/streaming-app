@@ -1,6 +1,4 @@
 """Comments, replies and likes attached to catalogue titles."""
-import hashlib
-import re
 import uuid
 from flask import Blueprint, jsonify, request
 from collections_api import db, valid_title
@@ -10,13 +8,7 @@ discussion_api = Blueprint('discussion', __name__)
 
 def browser_identity():
     from accounts import account_owner
-    owner = account_owner()
-    if owner:
-        return owner
-    token = request.headers.get('X-Discussion-Token', '')
-    if not re.fullmatch(r'[0-9a-f]{64}', token):
-        return None
-    return hashlib.sha256(token.encode('ascii')).hexdigest()
+    return account_owner()
 
 
 def comment_data(conn, row, identity):
@@ -43,7 +35,7 @@ def comment_data(conn, row, identity):
 def profile():
     identity = browser_identity()
     if not identity:
-        return jsonify(error='Browser identifier missing.'), 400
+        return jsonify(error='Sign in to manage your discussion profile.'), 401
     with db() as conn:
         if request.method == 'PUT':
             data = request.get_json(silent=True)
@@ -96,7 +88,7 @@ def comments(title_id):
 def delete_comment(title_id, comment_id):
     identity = browser_identity()
     if not identity:
-        return jsonify(error='Browser identifier missing.'), 400
+        return jsonify(error='Sign in to manage comments.'), 401
     with db() as conn:
         row = conn.execute('SELECT * FROM discussion_comments WHERE id = ? AND title_id = ?', (comment_id, title_id)).fetchone()
         if not row or row['deleted']:
@@ -114,7 +106,7 @@ def delete_comment(title_id, comment_id):
 def like_comment(title_id, comment_id):
     identity = browser_identity()
     if not identity:
-        return jsonify(error='Browser identifier missing.'), 400
+        return jsonify(error='Sign in to like comments.'), 401
     with db() as conn:
         row = conn.execute('SELECT * FROM discussion_comments WHERE id = ? AND title_id = ?', (comment_id, title_id)).fetchone()
         if not row or row['deleted']:

@@ -2,13 +2,15 @@ import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
 async function signUpFromDiscussion(page, name) {
-  const discussion = page.getByRole('region', { name: 'Discussion' });
-  await discussion.getByRole('button', { name: 'Sign up', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign up', exact: true }).click();
   await page.getByLabel('Display name').fill(name);
   await page.getByLabel('Username', { exact: true }).fill(`chat-${randomUUID().slice(0, 10)}`);
   await page.getByLabel('Password', { exact: true }).fill('short');
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: 'Account menu' }).click();
   await expect(page.getByText(`Signed in as ${name}`, { exact: true })).toBeVisible();
+  await page.locator('header').getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('button', { name: 'Home', exact: true }).click();
   await page.getByRole('button', { name: 'View Big Buck Bunny' }).first().click();
 }

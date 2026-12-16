@@ -1,7 +1,7 @@
 import { SignIn, accountRequest, type Account, type ViewerData } from './Accounts';
 import Chevron from './Chevron';
 import CloseButton from './CloseButton';
-import { addActivity, parseActivity, recommendTitles } from './activity';
+import { addActivity } from './activity';
 import type { ActivityEntry } from './activity';
 import Switch from './Switch';
 import AddToCollection from './AddToCollection';
@@ -146,7 +146,7 @@ export default function App() {
     : null;
   const [watchTitleParam, setWatchTitleParam] = useState<string | null>(initialWatchTitle);
   const watchAutoOpenTried = useRef(Boolean(initialWatchTitleEntry));
-  const [section, setSection] = useState<Section>(() => { const params = new URLSearchParams(window.location.search); return params.has('explore') ? 'Explore collections' : params.has('collection') ? 'My Library' : 'Home'; });
+  const [section, setSection] = useState<Section>('Home');
   const [navScrolled, setNavScrolled] = useState(() => window.scrollY > 24);
   useEffect(() => {
     const updateNavigation = () => setNavScrolled(window.scrollY > 24);
@@ -165,29 +165,18 @@ export default function App() {
   const [episodePicker, setEpisodePicker] = useState<Title | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
+  const [accountReady, setAccountReady] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountAccessMode, setAccountAccessMode] = useState<'sign-in' | 'sign-up'>('sign-in');
+  const pendingSection = useRef<Section | null>(null);
   const [recommendationIds, setRecommendationIds] = useState<string[] | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [syncError, setSyncError] = useState('');
   const viewingWrites = useRef(Promise.resolve());
   const lastProgress = useRef({ key: '', time: 0 });
-  const [library, setLibrary] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('saved-library');
-      if (saved !== null) {
-        const parsed: unknown = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed.filter((id): id is string => typeof id === 'string' &&
-          (catalogueTitles.some(item => item.id === id) || /^local-video-[0-9a-f]{24}$/.test(id)));
-      }
-    } catch { /* Continue with the prototype's initial saved titles. */ }
-    return ['vid-03'];
-  });
-  const [watchPositions, setWatchPositions] = useState<Record<string, { time: number; duration: number }>>(() => {
-    try { return JSON.parse(localStorage.getItem('watch-positions') || '{}'); } catch { return {}; }
-  });
-  const [activity, setActivity] = useState<ActivityEntry[]>(() => {
-    try { return parseActivity(localStorage.getItem('viewing-activity')); } catch { return []; }
-  });
+  const [library, setLibrary] = useState<string[]>([]);
+  const [watchPositions, setWatchPositions] = useState<Record<string, { time: number; duration: number }>>({});
+  const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [listView, setListView] = useState('');
   const headerPicture = account?.picture;
   const [selected, setSelected] = useState<Title>(initialWatchTitleEntry ?? catalogueTitles[0]);
@@ -218,6 +207,7 @@ export default function App() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerDialog = useRef<HTMLDialogElement>(null);
   const episodeDialog = useRef<HTMLDialogElement>(null);
+  const accountDialog = useRef<HTMLDialogElement>(null);
   const activeMedia = () => videoRef.current;
   const resumeRef = useRef<ResumePosition | null>(null);
   const bunny = catalog?.find(entry => !entry.demo && entry.kind === 'video' && entry.title.toLowerCase() === 'big buck bunny');
@@ -240,25 +230,11 @@ export default function App() {
   }, [catalog]);
 
   useEffect(() => {
-    if (account) return;
-    try { localStorage.setItem('viewing-activity', JSON.stringify(activity)); } catch { /* Storage may be unavailable. */ }
-  }, [activity, account]);
-
-  useEffect(() => {
-    if (account) return;
-    try { localStorage.setItem('watch-positions', JSON.stringify(watchPositions)); } catch { /* Storage may be unavailable. */ }
-  }, [watchPositions, account]);
-
-  useEffect(() => {
-    if (account) return;
-    try { localStorage.setItem('saved-library', JSON.stringify(library)); } catch { /* Storage may be unavailable. */ }
-  }, [library, account]);
-
-  useEffect(() => {
     if (section !== 'My Library') setCollectionOpen(false);
   }, [section]);
 
   useEffect(() => {
+    if (!accountReady || (account && (initialParams.has('explore') || initialParams.has('collection')))) return;
     if (section !== 'My Library' && section !== 'Explore collections') {
       const url = new URL(window.location.href);
       if (url.searchParams.has('collection') || url.searchParams.has('explore')) {
@@ -267,7 +243,7 @@ export default function App() {
         window.history.replaceState(null, '', url);
       }
     }
-  }, [section]);
+  }, [account, accountReady, initialParams, section]);
 
   const loadAccount = useCallback(async (next: Account | null) => {
     if (next) {
@@ -278,27 +254,47 @@ export default function App() {
       setAutoCaptions(data.preferences?.autoCaptions ?? false);
     } else {
       setAutoCaptions(false);
-      try {
-        const saved = JSON.parse(localStorage.getItem('saved-library') ?? '["vid-03"]');
-        setLibrary(Array.isArray(saved) ? saved : []);
-        setWatchPositions(JSON.parse(localStorage.getItem('watch-positions') ?? '{}') || {});
-        setActivity(parseActivity(localStorage.getItem('viewing-activity')));
-      } catch {
-        setLibrary([]);
-        setWatchPositions({});
-        setActivity([]);
-      }
+      setLibrary([]);
+      setWatchPositions({});
+      setActivity([]);
     }
     setRecommendationIds(null);
     setSyncError('');
     setAccount(next);
+    if (next) {
+      setAccountOpen(false);
+      setAccountMenuOpen(false);
+    }
   }, []);
 
   useEffect(() => {
     void accountRequest<{ account: Account | null }>('/api/account')
-      .then(result => { if (result.account) return loadAccount(result.account); })
-      .catch(() => setSyncError('Could not load your profile. Refresh to retry.'));
+      .then(async result => {
+        if (result.account) await loadAccount(result.account);
+        else await loadAccount(null);
+      })
+      .catch(() => { setSyncError('Could not load your profile. Refresh to retry.'); })
+      .finally(() => setAccountReady(true));
   }, [loadAccount]);
+
+  useEffect(() => {
+    if (!accountReady) return;
+    if (account) {
+      if (initialParams.has('explore')) setSection('Explore collections');
+      else if (initialParams.has('collection')) {
+        setSection('My Library');
+        setCollectionOpen(true);
+      }
+      return;
+    }
+    if (initialParams.has('explore') || initialParams.has('collection')) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('explore');
+      url.searchParams.delete('collection');
+      window.history.replaceState(null, '', url);
+      setAccountOpen(true);
+    }
+  }, [account, accountReady, initialParams]);
 
   const syncViewer = (kind: string, data: object) => {
     if (!account) return;
@@ -327,7 +323,7 @@ export default function App() {
   }), [content, watchPositions]);
   const rankedRecommendations = account
     ? (recommendationIds ?? []).flatMap(id => watchedContent.filter(item => item.id === id))
-    : recommendTitles(watchedContent, activity);
+    : [];
   const sectionItems = watchedContent.filter((item) =>
     section === 'Home' ||
     (section === 'Movies' && item.category === 'Film') ||
@@ -396,7 +392,13 @@ export default function App() {
   const ready = playerOpen && catalog !== null;
   const { audioTracks, audioTrack, selectAudioTrack } = useMediaPlayback(videoRef, ready ? playlist : null,
     ready ? file : null, resumeRef, setQualityNotice, setPlaying, selected.id, Boolean(mediaEntry?.alternateAudio));
-  const watchTogether = useWatchTogether(videoRef, playerOpen, selected.id, account?.name ?? 'Not logged in', setQualityNotice);
+  const watchTogether = useWatchTogether(videoRef, playerOpen, selected.id, account?.name ?? '', setQualityNotice, Boolean(account));
+  const previousAccount = useRef<Account | null>(null);
+
+  useEffect(() => {
+    if (previousAccount.current && !account) watchTogether.leaveRoom();
+    previousAccount.current = account;
+  }, [account]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -440,6 +442,7 @@ export default function App() {
   }, [watchRoomParam, watchTitleParam]);
 
   const recordViewing = (item: Title = selected, episodeNumber = selectedEpisode) => {
+    if (!account) return;
     const episode = item.episodes ? episodeNumber : null;
     const entry: ActivityEntry = { id: item.id, title: item.title, category: item.category, genre: item.genre, episode, playedAt: new Date().toISOString() };
     setActivity(current => addActivity(current, entry));
@@ -650,7 +653,7 @@ export default function App() {
   const updateMediaTime = (media: HTMLMediaElement) => {
     setMediaTime(media.currentTime * 1000);
     persistProgress(media);
-    if (Number.isFinite(media.duration) && media.duration > 0) {
+    if (account && Number.isFinite(media.duration) && media.duration > 0) {
       const time = media.currentTime;
       const duration = media.duration;
       setWatchPositions(current => {
@@ -746,6 +749,10 @@ export default function App() {
   };
 
   const openLibraryView = (explore: boolean) => {
+    if (!account) {
+      openAccountDialog();
+      return;
+    }
     const url = new URL(window.location.href);
     url.searchParams.delete('collection');
     if (explore) url.searchParams.set('explore', '1');
@@ -757,6 +764,44 @@ export default function App() {
     setListView('');
     setSection(explore ? 'Explore collections' : 'My Library');
   };
+
+  const openAccountDialog = (mode: 'sign-in' | 'sign-up' = 'sign-in') => {
+    setAccountAccessMode(mode);
+    setAccountOpen(true);
+    setAccountMenuOpen(false);
+    setDetail(null);
+    setListView('');
+    setMobileMenuOpen(false);
+  };
+
+  const navigateToSection = (next: Section) => {
+    if (next === 'My Library' && !account) {
+      if (accountReady) openAccountDialog();
+      else pendingSection.current = next;
+      return;
+    }
+    if (section !== next) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('collection');
+      url.searchParams.delete('explore');
+      window.history.replaceState(null, '', url);
+    }
+    setSection(next);
+    setQuery('');
+    setGenreFilter('All genres');
+    setDetail(null);
+    setAccountOpen(false);
+    setAccountMenuOpen(false);
+    setListView('');
+  };
+
+  useEffect(() => {
+    if (!accountReady || !pendingSection.current) return;
+    const next = pendingSection.current;
+    pendingSection.current = null;
+    if (account) navigateToSection(next);
+    else openAccountDialog();
+  }, [account, accountReady]);
 
   const openDetails = (item: Title) => {
     setDetail(item);
@@ -820,7 +865,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKey);
   }, [playerOpen, playing, muted, captionLanguage, captionError, captionSource, hasCaptions, selected, selectedEpisode, episodePicker, watchTogether.room, watchTogether.blocked, watchTogether.reconnecting]);
 
-  const viewKey = detail?.id ?? (accountOpen ? (account ? 'account' : 'sign-in') : listView || section);
+  const viewKey = detail?.id ?? (listView || section);
   const previousView = useRef(viewKey);
   useEffect(() => {
     if (previousView.current === viewKey) return;
@@ -850,6 +895,13 @@ export default function App() {
     return () => desktop.removeEventListener('change', onResize);
   }, [mobileMenuOpen]);
 
+  useEffect(() => {
+    const dialog = accountDialog.current;
+    if (!dialog) return;
+    if (accountOpen && !dialog.open) dialog.showModal();
+    else if (!accountOpen && dialog.open) dialog.close();
+  }, [accountOpen]);
+
   return (
     <div className="app-shell min-h-screen bg-[#202020] text-[#eeeeee]">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-md focus:bg-[#003339] focus:px-4 focus:py-3 focus:text-[#eeeeee]">Skip to main content</a>
@@ -864,6 +916,7 @@ export default function App() {
               setGenreFilter('All genres');
               setDetail(null);
               setAccountOpen(false);
+              setAccountMenuOpen(false);
               setListView('');
               setMobileMenuOpen(false);
             }}
@@ -875,7 +928,7 @@ export default function App() {
           </a>
           <nav className="hidden h-full items-center gap-2 lg:flex" aria-label="Primary navigation">
             {(['Home', 'Movies', 'Series', 'My Library'] as Section[]).map((item) => (
-              <button key={item} onClick={() => { if (section !== item) { const url = new URL(window.location.href); url.searchParams.delete('collection'); url.searchParams.delete('explore'); window.history.replaceState(null, '', url); } setSection(item); setQuery(''); setGenreFilter('All genres'); setDetail(null); setAccountOpen(false); setListView(''); }} aria-current={(section === item || item === 'My Library' && section === 'Explore collections') && !accountOpen ? 'page' : undefined} className="px-3 py-2 text-sm font-bold text-[#eeeeee] hover:text-[#cdf100]"><span>{item}</span></button>
+              <button key={item} onClick={() => navigateToSection(item)} aria-current={(section === item || item === 'My Library' && section === 'Explore collections') ? 'page' : undefined} className="px-3 py-2 text-sm font-bold text-[#eeeeee] hover:text-[#cdf100]"><span>{item}</span></button>
             ))}
           </nav>
           <label className={`${pillControl} ml-auto hidden w-full max-w-[220px] items-center gap-2 px-4 lg:flex`}>
@@ -883,31 +936,33 @@ export default function App() {
             <input type="search" aria-label={section === 'Explore collections' ? 'Search collections' : 'Search titles'} value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} />
           </label>
           <button onClick={() => setMobileMenuOpen(true)} className="ml-auto grid size-10 place-items-center rounded-xl text-[#eeeeee] hover:text-[#cdf100] lg:hidden" aria-expanded={mobileMenuOpen} aria-controls={mobileMenuOpen ? 'mobile-navigation' : undefined} aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}><Icon name={mobileMenuOpen ? 'close' : 'menu'} size={22} /></button>
-          <button onClick={() => { setAccountAccessMode('sign-in'); setAccountOpen(true); setDetail(null); setListView(''); setMobileMenuOpen(false); }} className={`${pillControl} ${account ? 'w-10' : 'px-4'} shrink-0 place-items-center text-xs font-black hover:text-[#cdf100] ${mobileMenuOpen ? 'hidden lg:grid' : 'grid'}`} aria-label={account ? 'Account settings' : 'Sign in'}>{headerPicture ? <img src={headerPicture} alt="" className="size-7 rounded-full object-cover" /> : account ? account.name.charAt(0) : 'Sign in'}</button>
+          <div className={`relative shrink-0 ${mobileMenuOpen ? 'hidden lg:block' : ''}`}>
+            <button onClick={() => account ? setAccountMenuOpen(open => !open) : openAccountDialog()} className={`${pillControl} ${account ? 'w-10' : 'px-4'} grid place-items-center text-xs font-black hover:text-[#cdf100]`} aria-label={account ? 'Account menu' : 'Sign in'} aria-expanded={account ? accountMenuOpen : undefined}>
+              {headerPicture ? <img src={headerPicture} alt="" className="size-7 rounded-full object-cover" /> : account ? account.name.charAt(0) : 'Sign in'}
+            </button>
+            {account && accountMenuOpen && <div role="dialog" aria-label="Account menu" className="popup-surface absolute right-0 top-full z-50 mt-2 min-w-56 rounded-xl border p-4 shadow-xl"><SignIn account={account} onChange={loadAccount} /></div>}
+          </div>
         </div>
         {mobileMenuOpen && (
           <dialog ref={mobileDialog} id="mobile-navigation" aria-label="Site menu" onCancel={event => { event.preventDefault(); closeMobileMenu(); }} className="mobile-menu fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] text-[#eeeeee] sm:px-10 lg:hidden">
             <div className="flex items-center gap-3"><label className={`${pillControl} flex min-w-0 flex-1 items-center gap-2 px-4`}><Icon name="search" size={19} /><input type="search" aria-label={section === 'Explore collections' ? 'Search collections' : 'Search titles'} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') closeMobileMenu(); }} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={section === 'Explore collections' ? 'Search collections' : 'Search titles'} /></label><CloseButton label="Close navigation" onClick={closeMobileMenu} /></div>
             <nav className="mt-8 grid justify-items-start gap-1" aria-label="Mobile navigation">
               {(['Home', 'Movies', 'Series', 'My Library'] as Section[]).map((item) => (
-                <button key={item} onClick={() => { if (section !== item) { const url = new URL(window.location.href); url.searchParams.delete('collection'); url.searchParams.delete('explore'); window.history.replaceState(null, '', url); } setSection(item); setQuery(''); setGenreFilter('All genres'); setDetail(null); setAccountOpen(false); setListView(''); closeMobileMenu(); }} aria-current={(section === item || item === 'My Library' && section === 'Explore collections') && !accountOpen ? 'page' : undefined} className="min-h-11 py-3 text-left text-xl font-semibold text-[#eeeeee]"><span>{item}</span></button>
+                <button key={item} onClick={() => { navigateToSection(item); closeMobileMenu(); }} aria-current={(section === item || item === 'My Library' && section === 'Explore collections') ? 'page' : undefined} className="min-h-11 py-3 text-left text-xl font-semibold text-[#eeeeee]"><span>{item}</span></button>
               ))}
             </nav>
           </dialog>
         )}
       </header>
 
+      <dialog ref={accountDialog} aria-labelledby="account-dialog-title" onCancel={() => setAccountOpen(false)} onClose={() => setAccountOpen(false)} onClick={event => { if (event.target === event.currentTarget) setAccountOpen(false); }} className="account-dialog fixed inset-0 m-auto max-h-[min(90dvh,720px)] w-[min(92vw,440px)] overflow-y-auto rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6 text-[#eeeeee] shadow-2xl backdrop:bg-black/70">
+        <div className="flex items-start justify-between gap-4"><h2 id="account-dialog-title" className="text-3xl font-black">{accountAccessMode === 'sign-up' ? 'Register a new account' : 'Sign in to your account'}</h2><CloseButton label="Close account dialog" onClick={() => setAccountOpen(false)} /></div>
+        <SignIn account={null} onChange={loadAccount} initialMode={accountAccessMode} onModeChange={setAccountAccessMode} />
+      </dialog>
+
       {syncError && <p role="status" className="popup-surface fixed inset-x-4 bottom-4 z-40 mx-auto max-w-md rounded-xl border p-3 text-sm">{syncError} <button type="button" className="underline" onClick={() => setSyncError('')}>Dismiss</button></p>}
-      <main ref={mainRef} id="main-content" tabIndex={-1} className={section === 'Home' && !query && !accountOpen && !detail && !listView ? '' : 'pt-[72px]'}>
-        {accountOpen ? (
-          <section className="account-page mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
-            {account && <h1 className="mb-6 text-4xl font-black">Account settings</h1>}
-            <div className="max-w-md rounded-2xl border border-[#eeeeee]/20 bg-[#003339] p-6">
-              {account ? <h2 className="text-xl font-black">Your account</h2> : <h1 className="text-4xl font-black">Your account</h1>}
-              <SignIn key={accountAccessMode} account={account} onChange={loadAccount} initialMode={accountAccessMode} />
-            </div>
-          </section>
-        ) : detail ? (
+      <main ref={mainRef} id="main-content" tabIndex={-1} className={section === 'Home' && !query && !detail && !listView ? '' : 'pt-[72px]'}>
+        {detail ? (
           <section className="mx-auto max-w-[1320px] px-5 py-5 sm:px-8 lg:py-7">
             <button onClick={() => setDetail(null)} className="shelf-action mb-6 inline-flex items-center gap-2 py-2 text-base font-bold"><Chevron direction="back" /> Back to {section}</button>
             <div className="movie-detail-hero relative isolate min-h-[520px] overflow-hidden rounded-[1.75rem] bg-[#202020] sm:min-h-[600px]">
@@ -923,12 +978,18 @@ export default function App() {
                   ) : (
                     <button onClick={() => requestPlayback(detail)} className="action-primary flex items-center gap-3 px-6 py-3.5 text-sm font-black"><Icon name="play" size={18} /> Watch</button>
                   )}
-                  <button onClick={() => { syncViewer('library', { id: detail.id, saved: !library.includes(detail.id) }); if (library.includes(detail.id)) setLibrary(current => current.filter(id => id !== detail.id)); else { setLibrary(current => [...current, detail.id]); setCollectionPrompt(detail); } }} aria-pressed={library.includes(detail.id)} className="action-secondary flex min-h-11 items-center gap-2 px-4 text-xs font-bold"><Icon name={library.includes(detail.id) ? 'check' : 'bookmark'} size={17} />{library.includes(detail.id) ? 'Saved to library' : 'Save to library'}</button>
+                  <button onClick={() => {
+                    if (!accountReady) return;
+                    if (!account) { openAccountDialog(); return; }
+                    syncViewer('library', { id: detail.id, saved: !library.includes(detail.id) });
+                    if (library.includes(detail.id)) setLibrary(current => current.filter(id => id !== detail.id));
+                    else { setLibrary(current => [...current, detail.id]); setCollectionPrompt(detail); }
+                  }} aria-pressed={library.includes(detail.id)} className="action-secondary flex min-h-11 items-center gap-2 px-4 text-xs font-bold"><Icon name={library.includes(detail.id) ? 'check' : 'bookmark'} size={17} />{library.includes(detail.id) ? 'Saved to library' : 'Save to library'}</button>
                 </div>
               </div>
             </div>
             {detail.id.startsWith('local-') && <CompressionStats key={`stats-${detail.id}`} id={detail.id} />}
-            <Discussion key={detail.id + (account?.id ?? 'guest')} accountName={account?.name} displayName={account ? undefined : 'Guest'} titleId={detail.id} onSignUp={() => { setAccountAccessMode('sign-up'); setAccountOpen(true); setDetail(null); }} />
+            <Discussion key={detail.id + (account?.id ?? 'guest')} accountName={account?.name} titleId={detail.id} />
           </section>
         ) : section === 'Explore collections' ? (
           <section className="mx-auto max-w-[1320px] px-5 py-7 sm:px-8 lg:py-9">
@@ -996,7 +1057,7 @@ export default function App() {
                 <>{renderShelf(`Search results for “${query}”`, available)}</>
               ) : available.length ? (
                 <>
-                  {renderShelf('Continue watching', available.filter(item => item.progress > 0 && item.progress < 95), true, section === 'Home')}
+                  {account && renderShelf('Continue watching', available.filter(item => item.progress > 0 && item.progress < 95), true, section === 'Home')}
                   {renderShelf('Most popular', [...available].reverse(), false, section === 'Home')}
                   {recommendations.length > 0 && renderShelf(recommendationShelf, recommendations, false, section === 'Home')}
                 </>
@@ -1053,7 +1114,7 @@ export default function App() {
                   onTimeUpdate={(event) => updateMediaTime(event.currentTarget)}
                   onPlay={() => { setPlaying(true); recordViewing(); }}
                   onPause={event => { setPlaying(false); persistProgress(event.currentTarget, true); }}
-                  onEnded={() => { setPlaying(false); setWatchPositions(current => { const next = { ...current }; delete next[progressKey]; return next; }); syncViewer('progress', { id: selected.id, episode: progressEpisode, finished: true }); }}
+                  onEnded={() => { setPlaying(false); if (account) setWatchPositions(current => { const next = { ...current }; delete next[progressKey]; return next; }); syncViewer('progress', { id: selected.id, episode: progressEpisode, finished: true }); }}
                 >
                   {captionSource && <track key={captionSource} ref={captionTrackRef} kind="captions" label={selectedCaption.label} srcLang={selectedCaption.language} src={captionSource}
                     onError={() => { setCaptionError(captionSource); noise.dismiss(); setQualityNotice('Subtitles could not be loaded.'); }} />}
@@ -1092,7 +1153,11 @@ export default function App() {
                     <div className="ml-auto flex items-center justify-end gap-1 sm:gap-4">
                       {selected.episodes && <button onClick={() => setEpisodePicker(selected)} className="border border-[#eeeeee]/40 px-3 py-1.5 text-[10px] font-bold uppercase">Episodes</button>}
                       {selected.episodes && <button onClick={playNextEpisode} disabled={selectedEpisode >= selected.episodes} className="flex items-center gap-2 border border-[#eeeeee]/40 px-3 py-1.5 text-[10px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-30" aria-label="Play next episode"><Icon name="next" size={15} /> Next</button>}
-                      <button type="button" id="watch-together-toggle" aria-label="Watch together" title="Watch together" aria-expanded={watchPanelOpen} aria-controls={watchPanelOpen ? 'watch-together' : undefined} className="grid size-9 place-items-center" onClick={() => { setWatchPanelOpen(!watchPanelOpen); setSettingsOpen(false); setAccessibilityOpen(false); }}><Icon name="watch-together" size={22} /></button>
+                      <button type="button" id="watch-together-toggle" aria-label="Watch together" title="Watch together" aria-expanded={watchPanelOpen} aria-controls={watchPanelOpen ? 'watch-together' : undefined} className="grid size-9 place-items-center" onClick={() => {
+                        if (!accountReady) return;
+                        if (!account) { openAccountDialog(); return; }
+                        setWatchPanelOpen(!watchPanelOpen); setSettingsOpen(false); setAccessibilityOpen(false);
+                      }}><Icon name="watch-together" size={22} /></button>
                       <button id="subtitle-settings-toggle" onClick={() => { setAccessibilityOpen(!accessibilityOpen); setSettingsOpen(false); setWatchPanelOpen(false); }} className={`grid size-9 place-items-center ${accessibilityOpen || captionsVisible ? 'bg-[#003339] text-[#eeeeee]' : 'bg-[#003339]/10 hover:bg-[#003339]/20'}`} aria-label="Subtitle and accessibility settings" data-captions-selected={captionsVisible || undefined} aria-expanded={accessibilityOpen} aria-controls={accessibilityOpen ? 'subtitle-settings' : undefined}><Icon name="captions" size={22} /></button>
                       <button id="playback-settings-toggle" onClick={() => { setSettingsOpen(!settingsOpen); setAccessibilityOpen(false); setWatchPanelOpen(false); }} className={`grid size-9 place-items-center bg-[#003339]/10 hover:bg-[#003339]/20 ${settingsOpen ? 'bg-[#003339] text-[#eeeeee]' : ''}`} aria-label="Playback settings" aria-expanded={settingsOpen} aria-controls={settingsOpen ? 'playback-settings' : undefined}><Icon name="sliders" size={21} /></button>
                       <button type="button" onClick={() => void togglePlayerFullscreen()} className="grid size-9 place-items-center" aria-label={playerFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}><Icon name={playerFullscreen ? 'fullscreen-exit' : 'fullscreen'} size={21} /></button>

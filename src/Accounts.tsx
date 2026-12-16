@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ActivityEntry } from './activity';
 
@@ -27,10 +27,12 @@ export async function accountRequest<T>(path: string, method = 'GET', body?: obj
   return result;
 }
 
-export function SignIn({ account, onChange, initialMode = 'sign-in' }: { account: Account | null; onChange: (account: Account | null) => Promise<void>; initialMode?: 'sign-in' | 'sign-up' }) {
+export function SignIn({ account, onChange, initialMode = 'sign-in', onModeChange }: { account: Account | null; onChange: (account: Account | null) => Promise<void>; initialMode?: 'sign-in' | 'sign-up'; onModeChange?: (mode: 'sign-in' | 'sign-up') => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>(initialMode);
+
+  useEffect(() => setMode(initialMode), [initialMode]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,7 +73,7 @@ export function SignIn({ account, onChange, initialMode = 'sign-in' }: { account
         <button className="action-primary justify-self-start px-4 py-2" disabled={busy}>{busy ? 'Please wait…' : mode === 'sign-up' ? 'Create account' : 'Sign in'}</button>
       </form>
       <p>{mode === 'sign-up' ? 'Already have an account?' : 'New to Floppy?'}{' '}
-        <button type="button" className="font-bold underline" onClick={() => { setMode(mode === 'sign-up' ? 'sign-in' : 'sign-up'); setError(''); }}>
+        <button type="button" className="font-bold underline" onClick={() => { const nextMode = mode === 'sign-up' ? 'sign-in' : 'sign-up'; setMode(nextMode); onModeChange?.(nextMode); setError(''); }}>
           {mode === 'sign-up' ? 'Sign in' : 'Sign up'}
         </button>
       </p>

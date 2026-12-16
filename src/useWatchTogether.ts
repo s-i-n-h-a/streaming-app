@@ -48,6 +48,7 @@ export function useWatchTogether(
   titleId: string,
   displayName: string,
   setNotice: (message: string) => void,
+  authenticated: boolean,
 ) {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -149,6 +150,10 @@ export function useWatchTogether(
   }, [accept, clear, enabled, mediaRef, roomId, sessionId, setNotice]);
 
   const enter = useCallback(async (invite?: string) => {
+    if (!authenticated) {
+      setNotice('Sign in to use Watch Together.');
+      return;
+    }
     if (pending.current || active.current) return;
     pending.current = true;
     setBusy(true);
@@ -171,14 +176,14 @@ export function useWatchTogether(
       pending.current = false;
       setBusy(false);
     }
-  }, [accept, displayName, mediaRef, sessionId, setNotice, titleId]);
+  }, [accept, authenticated, displayName, mediaRef, sessionId, setNotice, titleId]);
 
   useEffect(() => {
     const invite = watchRoomFromUrl();
-    if (!enabled || !invite || attempted.current === invite || active.current) return;
+    if (!authenticated || !enabled || !invite || attempted.current === invite || active.current) return;
     attempted.current = invite;
     void enter(invite);
-  }, [enabled, enter]);
+  }, [authenticated, enabled, enter]);
 
   async function command(type: Command, position: number) {
     const id = active.current;
